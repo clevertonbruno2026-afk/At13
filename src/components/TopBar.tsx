@@ -1,7 +1,10 @@
-import React, { useEffect, useState } from 'react';
-import { ActiveTab, Club, Fixture } from '../types/fm';
-import { formatDatePt, formatMoney } from '../engine/attributes';
-import { ChevronLeft, ChevronRight, FastForward, Newspaper, Play, Trophy, Volume2, VolumeX } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ActiveTab, Club, Fixture, Player, SaveState } from '../types/fm';
+import { formatDatePt, formatMoney, getOverallColorClass, getPositionColorClass } from '../engine/attributes';
+import { getCompetitionName } from '../engine/season';
+import { ClubCrest } from './ClubCrest';
+import { PlayerFace } from './PlayerFace';
+import { ChevronLeft, ChevronRight, FastForward, Newspaper, Play, Search, Trophy, Volume2, VolumeX, X } from 'lucide-react';
 
 export interface TickerItem {
   id: string;
@@ -17,30 +20,33 @@ interface TopBarProps {
   muted: boolean;
   isUnemployed?: boolean;
   tickerItems?: TickerItem[];
+  state?: SaveState;
   onToggleMute: () => void;
   onAdvanceDay: () => void;
   onAdvanceToEvent: () => void;
   onPlayMatch: (fixture: Fixture) => void;
   onClickTicker?: (tag: TickerItem['tag']) => void;
+  onSelectSearchPlayer?: (player: Player) => void;
+  onSelectSearchClub?: (club: Club) => void;
 }
 
 const TAB_TITLES: Record<ActiveTab, string> = {
-  inicio: 'Central de Comando',
-  elenco: 'Elenco Principal',
-  taticas: 'Táticas e Escalação',
-  calendario: 'Calendário da Temporada',
-  transferencias: 'Mercado de Transferências',
-  olheiros: 'Central de Olheiros',
-  treinamento: 'Treinamento Semanal',
-  competicoes: 'Competições e Tabelas',
-  historico: 'Histórico e Títulos',
+  inicio: 'Caixa de Entrada',
+  elenco: 'Elenco',
+  taticas: 'Táticas',
+  calendario: 'Calendário',
+  transferencias: 'Transferências',
+  olheiros: 'Olheiros',
+  treinamento: 'Treinamento',
+  competicoes: 'Competições',
+  historico: 'Histórico',
   dados: 'Central de Dados',
   comissao: 'Comissão Técnica',
-  selecoes: 'Seleções e Data FIFA',
-  empregos: 'Carreira e Empregos',
-  financas: 'Finanças e Diretoria',
-  base: 'Categorias de Base (Sub-20)',
-  online: 'Multiplayer Online',
+  selecoes: 'Seleções',
+  empregos: 'Empregos',
+  financas: 'Finanças',
+  base: 'Base Sub-20',
+  online: 'Online',
 };
 
 const TAG_STYLE: Record<TickerItem['tag'], string> = {
@@ -58,14 +64,21 @@ export const TopBar: React.FC<TopBarProps> = ({
   muted,
   isUnemployed,
   tickerItems = [],
+  state,
   onToggleMute,
   onAdvanceDay,
   onAdvanceToEvent,
   onPlayMatch,
   onClickTicker,
+  onSelectSearchPlayer,
+  onSelectSearchClub,
 }) => {
   const isMatchDay = !isUnemployed && nextFixture && nextFixture.date <= currentDate;
   const [tickerIdx, setTickerIdx] = useState(0);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const searchWrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setTickerIdx(0);
@@ -79,27 +92,195 @@ export const TopBar: React.FC<TopBarProps> = ({
     return () => window.clearInterval(timer);
   }, [tickerItems.length]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        setSearchOpen(true);
+      } else if (e.key === 'Escape') {
+        setSearchOpen(false);
+      }
+    };
+    const onClickOutside = (e: MouseEvent) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target as Node)) {
+        setSearchOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onClickOutside);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onClickOutside);
+    };
+  }, []);
+
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!state || q.length < 2) return { clubs: [] as Club[], players: [] as Player[] };
+    const clubs = Object.values(state.clubs)
+      .filter((c) => c.name.toLowerCase().includes(q) || c.shortName.toLowerCase().includes(q))
+      .sort((a, b) => b.reputation - a.reputation)
+      .slice(0, 4);
+    const players = Object.values(state.players)
+      .filter((p) => p.name.toLowerCase().includes(q))
+      .sort((a, b) => b.overall - a.overall)
+      .slice(0, 6);
+    return { clubs, players };
+  }, [searchQuery, state]);
+
+  const hasResults = searchResults.clubs.length > 0 || searchResults.players.length > 0;
   const currentItem = tickerItems.length > 0 ? tickerItems[tickerIdx % tickerItems.length] : null;
 
   return (
     <div className="sticky top-0 z-20">
-      <header className="h-[60px] bg-[#0b1220]/95 border-b border-slate-800/80 px-6 flex items-center justify-between gap-6 backdrop-blur-sm">
-        <div className="flex items-baseline gap-4 min-w-0">
+      <header className="h-[60px] bg-[#0b1220]/95 border-b border-slate-800/80 px-6 flex items-center justify-between gap-4 backdrop-blur-sm">
+        <div className="flex items-baseline gap-3 min-w-0 shrink-0">
           <h1 className="font-display text-2xl font-bold text-white tracking-tight whitespace-nowrap truncate">
             {TAB_TITLES[activeTab]}
           </h1>
-          <span className="hidden md:inline text-xs text-slate-400 whitespace-nowrap shrink-0 tabular-nums">
+          <span className="hidden xl:inline text-xs text-slate-400 whitespace-nowrap shrink-0 tabular-nums">
             {formatDatePt(currentDate, true)}
           </span>
         </div>
 
-        <div className="flex items-center gap-4 shrink-0">
+        {/* FM-style Global Search */}
+        {state && (
+          <div ref={searchWrapRef} className="relative flex-1 max-w-[340px] hidden sm:block">
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchQuery}
+              onFocus={() => setSearchOpen(true)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSearchOpen(true);
+              }}
+              placeholder="Buscar jogador ou clube... (Ctrl+K)"
+              className="w-full pl-8 pr-7 py-1.5 bg-[#080d17] border border-slate-700/90 rounded-md text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  searchInputRef.current?.focus();
+                }}
+                className="p-0.5 text-slate-500 hover:text-white absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+
+            {searchOpen && searchQuery.trim().length >= 2 && (
+              <div className="absolute left-0 right-0 top-full mt-1.5 bg-[#0e1625] border border-slate-700 rounded-lg shadow-2xl overflow-hidden z-40 max-h-[420px] overflow-y-auto">
+                {!hasResults ? (
+                  <div className="px-4 py-5 text-xs text-slate-500 text-center">
+                    Nenhum resultado encontrado para &ldquo;{searchQuery}&rdquo;.
+                  </div>
+                ) : (
+                  <>
+                    {searchResults.clubs.length > 0 && (
+                      <div>
+                        <div className="px-3 py-1.5 bg-[#0b1220] text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                          Clubes
+                        </div>
+                        {searchResults.clubs.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => {
+                              onSelectSearchClub?.(c);
+                              setSearchOpen(false);
+                              setSearchQuery('');
+                            }}
+                            className="w-full px-3 py-2 flex items-center justify-between gap-2 hover:bg-[#152238] text-left cursor-pointer transition-colors"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <ClubCrest
+                                clubId={c.id}
+                                size={22}
+                                primaryColor={c.primaryColor}
+                                secondaryColor={c.secondaryColor}
+                                accentColor={c.accentColor}
+                                abbr={c.abbr}
+                                pattern={c.crestPattern}
+                              />
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-white truncate">{c.name}</div>
+                                <div className="text-[10px] text-slate-400 truncate">
+                                  {getCompetitionName(c.leagueId)} · {c.country}
+                                </div>
+                              </div>
+                            </div>
+                            <span className="font-mono-num text-[11px] font-semibold text-amber-300 shrink-0">
+                              Rep {c.reputation}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {searchResults.players.length > 0 && (
+                      <div>
+                        <div className="px-3 py-1.5 bg-[#0b1220] text-[10px] font-semibold uppercase tracking-wider text-slate-500 border-t border-slate-800/80">
+                          Jogadores
+                        </div>
+                        {searchResults.players.map((p) => {
+                          const pc = state.clubs[p.clubId];
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => {
+                                onSelectSearchPlayer?.(p);
+                                setSearchOpen(false);
+                                setSearchQuery('');
+                              }}
+                              className="w-full px-3 py-2 flex items-center justify-between gap-2 hover:bg-[#152238] text-left cursor-pointer transition-colors"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <PlayerFace
+                                  playerId={p.id}
+                                  name={p.name}
+                                  size={26}
+                                  primaryColor={pc?.primaryColor}
+                                />
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className={`font-mono-num text-[10px] font-bold ${getPositionColorClass(p.position)}`}>
+                                      {p.position}
+                                    </span>
+                                    <span className="text-xs font-semibold text-white truncate">{p.name}</span>
+                                  </div>
+                                  <div className="text-[10px] text-slate-400 truncate">
+                                    {pc ? pc.shortName : 'Sem Clube'} · {p.age} anos · {p.nationality}
+                                  </div>
+                                </div>
+                              </div>
+                              <span className={`font-mono-num text-xs font-bold shrink-0 ${getOverallColorClass(p.overall)}`}>
+                                {p.overall}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex items-center gap-3 shrink-0">
           {isUnemployed ? (
             <div className="hidden lg:flex items-center text-xs text-amber-300 font-medium whitespace-nowrap">
               Livre no Mercado
             </div>
           ) : (
-            <div className="hidden lg:flex items-center gap-5 text-xs">
+            <div className="hidden 2xl:flex items-center gap-4 text-xs">
               <div className="whitespace-nowrap">
                 <span className="text-slate-400">Caixa: </span>
                 <span className={`font-mono-num font-semibold ${club.balance >= 0 ? 'text-slate-100' : 'text-rose-400'}`}>

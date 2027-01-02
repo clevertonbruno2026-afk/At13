@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { ActiveTab, Fixture, InboxMessage, NewsSubscriptionsState, SaveState } from '../types/fm';
-import { formatDatePt, formatMoney } from '../engine/attributes';
-import { calculateStandings, ensureNewsSubscriptions, getCompetitionName, getTeamStrength } from '../engine/season';
+import { ActiveTab, Fixture, NewsSubscriptionsState, SaveState } from '../types/fm';
+import { formatDatePt } from '../engine/attributes';
+import { calculateStandings, getCompetitionName, getTeamStrength } from '../engine/season';
 import { ClubCrest } from './ClubCrest';
 import { CountryFlag } from './CountryFlag';
-import { PlayerFace } from './PlayerFace';
-import { AlertTriangle, Bell, Briefcase, Calendar, Check, CheckCheck, FastForward, Mail, MailOpen, Mic, Play, Plus, X } from 'lucide-react';
+import { InboxPanel } from './InboxPanel';
+import { AlertTriangle, Briefcase, Calendar, FastForward, Mic, Play } from 'lucide-react';
 
 interface DashboardViewProps {
   state: SaveState;
@@ -15,6 +15,10 @@ interface DashboardViewProps {
   onAdvanceToEvent: () => void;
   onNavigate: (tab: ActiveTab) => void;
   onMarkRead: (msgId: string) => void;
+  onToggleRead: (msgId: string) => void;
+  onToggleStar: (msgId: string) => void;
+  onDeleteMessage: (msgId: string) => void;
+  onClearRead: () => void;
   onMarkAllRead: () => void;
   onRespondBid: (msgId: string, accept: boolean) => void;
   onRespondYouth: (msgId: string, promote: boolean) => void;
@@ -22,39 +26,9 @@ interface DashboardViewProps {
   onRespondClubOffer: (msgId: string, accept: boolean) => void;
   onOpenPressConference?: () => void;
   onOpenPlayer?: (playerId: string) => void;
+  onOpenClub?: (clubId: string) => void;
   onUpdateSubscriptions?: (next: NewsSubscriptionsState) => void;
 }
-
-type InboxFilter = 'todas' | 'nao_lidas' | 'assinadas' | 'transferencia' | 'imprensa' | 'lesao' | 'olheiro' | 'diretoria' | 'competicao';
-
-const INBOX_FILTERS: { id: InboxFilter; label: string }[] = [
-  { id: 'todas', label: 'Todas' },
-  { id: 'nao_lidas', label: 'Não lidas' },
-  { id: 'assinadas', label: 'Assinadas' },
-  { id: 'diretoria', label: 'Diretoria' },
-  { id: 'imprensa', label: 'Imprensa' },
-  { id: 'transferencia', label: 'Mercado' },
-  { id: 'lesao', label: 'DM' },
-  { id: 'olheiro', label: 'Olheiros' },
-  { id: 'competicao', label: 'Jogos' },
-];
-
-const SUB_COMP_OPTIONS: { id: string; label: string }[] = [
-  { id: 'brasileirao', label: 'Brasileirão' },
-  { id: 'serie_b', label: 'Série B' },
-  { id: 'serie_c', label: 'Série C' },
-  { id: 'serie_d', label: 'Série D' },
-  { id: 'copa_brasil', label: 'Copa do Brasil' },
-  { id: 'libertadores', label: 'Libertadores' },
-  { id: 'sul_americana', label: 'Sul-Americana' },
-  { id: 'champions_league', label: 'Champions League' },
-  { id: 'premier_league', label: 'Premier League' },
-  { id: 'laliga', label: 'LaLiga' },
-  { id: 'serie_a_ita', label: 'Serie A ITA' },
-  { id: 'bundesliga', label: 'Bundesliga' },
-  { id: 'ligue1', label: 'Ligue 1' },
-  { id: 'copa_mundial', label: 'Mundial' },
-];
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   state,
@@ -64,6 +38,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onAdvanceToEvent,
   onNavigate,
   onMarkRead,
+  onToggleRead,
+  onToggleStar,
+  onDeleteMessage,
+  onClearRead,
   onMarkAllRead,
   onRespondBid,
   onRespondYouth,
@@ -71,6 +49,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onRespondClubOffer,
   onOpenPressConference,
   onOpenPlayer,
+  onOpenClub,
   onUpdateSubscriptions,
 }) => {
   const isUnemployed = Boolean(state.jobMarket?.isUnemployed);
@@ -93,62 +72,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const strength = getTeamStrength(club.id, state);
   const isMatchToday = nextFixture && nextFixture.date <= state.currentDate;
 
-  const [inboxFilter, setInboxFilter] = useState<InboxFilter>('todas');
-  const [selectedMsgId, setSelectedMsgId] = useState<string>(state.inbox[0]?.id || '');
-  const [showSubsPanel, setShowSubsPanel] = useState(false);
-  const [subClubQuery, setSubClubQuery] = useState('');
-  const [subPlayerQuery, setSubPlayerQuery] = useState('');
-
-  const subs: NewsSubscriptionsState = useMemo(() => {
-    if (state.newsSubscriptions) return state.newsSubscriptions;
-    return ensureNewsSubscriptions({ ...state });
-  }, [state.newsSubscriptions, state.manager.clubId]);
-
-  const totalSubsCount = subs.clubs.length + subs.players.length + subs.competitions.length;
-
-  const clubSearchResults = useMemo(() => {
-    const q = subClubQuery.trim().toLowerCase();
-    if (q.length < 2) return [];
-    return Object.values(state.clubs)
-      .filter((c) => !subs.clubs.includes(c.id) && (c.shortName.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)))
-      .slice(0, 5);
-  }, [subClubQuery, state.clubs, subs.clubs]);
-
-  const playerSearchResults = useMemo(() => {
-    const q = subPlayerQuery.trim().toLowerCase();
-    if (q.length < 2) return [];
-    return Object.values(state.players)
-      .filter((p) => !subs.players.includes(p.id) && p.name.toLowerCase().includes(q))
-      .sort((a, b) => b.overall - a.overall)
-      .slice(0, 5);
-  }, [subPlayerQuery, state.players, subs.players]);
-
-  const updateSubs = (patch: Partial<NewsSubscriptionsState>) => {
-    if (!onUpdateSubscriptions) return;
-    onUpdateSubscriptions({
-      clubs: patch.clubs ?? subs.clubs,
-      players: patch.players ?? subs.players,
-      competitions: patch.competitions ?? subs.competitions,
-      categories: patch.categories ?? subs.categories,
-    });
-  };
-
-  const filteredInbox = useMemo(() => {
-    return state.inbox.filter((m) => {
-      if (inboxFilter === 'todas') return true;
-      if (inboxFilter === 'nao_lidas') return !m.read;
-      if (inboxFilter === 'assinadas') return Boolean(m.isSubscription);
-      return m.category === inboxFilter;
-    });
-  }, [state.inbox, inboxFilter]);
-
-  const selectedMsg: InboxMessage | undefined =
-    filteredInbox.find((m) => m.id === selectedMsgId) || filteredInbox[0];
-
-  const handleSelectMsg = (msg: InboxMessage) => {
-    setSelectedMsgId(msg.id);
-    if (!msg.read) onMarkRead(msg.id);
-  };
+  const [inboxExpanded, setInboxExpanded] = useState(false);
 
   const oppClub = nextFixture
     ? state.clubs[
@@ -171,7 +95,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const avgCond = mySquad.length
     ? Math.round(mySquad.reduce((s, p) => s + p.condition, 0) / mySquad.length)
     : 0;
-  const unreadCount = state.inbox.filter((m) => !m.read).length;
   const userTac = state.tactics[club.id];
   const xiUnavailable = userTac
     ? userTac.startingXI.filter((id) => {
@@ -476,454 +399,37 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       )}
 
       {/* Main workspace: Inbox + Mini Standings */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        {/* Inbox Panel */}
-        <section className="xl:col-span-8 bg-[#0e1625] border border-slate-800 rounded-lg overflow-hidden flex flex-col min-h-[410px]">
-          <div className="px-5 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 flex-wrap">
-              <h3 className="font-display text-lg font-bold text-white">Caixa de Entrada</h3>
-              <span className="text-xs text-slate-400">
-                {unreadCount} não lidas · {state.inbox.length} total
-              </span>
-            </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="flex items-center gap-1 p-0.5 bg-[#080d17] border border-slate-800 rounded-md overflow-x-auto">
-                {INBOX_FILTERS.map((f) => (
-                  <button
-                    key={f.id}
-                    onClick={() => setInboxFilter(f.id)}
-                    className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      inboxFilter === f.id
-                        ? 'bg-emerald-600 text-white'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-              {onUpdateSubscriptions && (
-                <button
-                  onClick={() => setShowSubsPanel((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded border cursor-pointer whitespace-nowrap transition-colors ${
-                    showSubsPanel
-                      ? 'bg-sky-600/25 border-sky-500/60 text-sky-200'
-                      : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:text-white hover:bg-slate-700'
-                  }`}
-                >
-                  <Bell className="w-3.5 h-3.5" />
-                  Assinaturas ({totalSubsCount})
-                </button>
-              )}
-              {unreadCount > 0 && (
-                <button
-                  onClick={onMarkAllRead}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-700 rounded cursor-pointer whitespace-nowrap"
-                >
-                  <CheckCheck className="w-3.5 h-3.5" />
-                  Ler todas
-                </button>
-              )}
-            </div>
-          </div>
-
-          {showSubsPanel && onUpdateSubscriptions && (
-            <div className="px-5 py-4 bg-[#080d17] border-b border-slate-800 space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="text-xs font-semibold text-white">Assinaturas de Notícias (estilo FM)</div>
-                  <div className="text-[11px] text-slate-400">
-                    Escolha os assuntos, clubes, jogadores e competições que deseja acompanhar na Caixa de Entrada.
-                  </div>
-                </div>
-                <button
-                  onClick={() => setShowSubsPanel(false)}
-                  className="p-1 text-slate-400 hover:text-white cursor-pointer"
-                  aria-label="Fechar assinaturas"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Categories */}
-              <div className="flex flex-wrap gap-1.5">
-                {([
-                  ['resultados', 'Resultados'],
-                  ['transferencias', 'Transferências'],
-                  ['lesoes', 'Lesões'],
-                  ['demissoes', 'Demissões'],
-                  ['selecoes', 'Seleções'],
-                ] as const).map(([key, label]) => {
-                  const active = subs.categories[key];
-                  return (
-                    <button
-                      key={key}
-                      onClick={() =>
-                        updateSubs({
-                          categories: { ...subs.categories, [key]: !active },
-                        })
-                      }
-                      className={`px-2.5 py-1 text-[11px] font-medium rounded border cursor-pointer transition-colors ${
-                        active
-                          ? 'bg-emerald-600/20 border-emerald-500/60 text-emerald-300'
-                          : 'bg-[#0e1625] border-slate-700 text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {active ? '✓ ' : ''}{label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Competitions */}
-              <div>
-                <div className="text-[11px] text-slate-400 mb-1.5 font-medium">Competições seguidas</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {SUB_COMP_OPTIONS.map((opt) => {
-                    const active = subs.competitions.includes(opt.id);
-                    return (
-                      <button
-                        key={opt.id}
-                        onClick={() =>
-                          updateSubs({
-                            competitions: active
-                              ? subs.competitions.filter((id) => id !== opt.id)
-                              : [...subs.competitions, opt.id],
-                          })
-                        }
-                        className={`px-2 py-1 text-[11px] rounded border cursor-pointer transition-colors ${
-                          active
-                            ? 'bg-sky-600/20 border-sky-500/60 text-sky-300 font-medium'
-                            : 'bg-[#0e1625] border-slate-800 text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Clubs & Players follow pickers */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <div className="text-[11px] text-slate-400 mb-1.5 font-medium">Clubes seguidos ({subs.clubs.length})</div>
-                  <input
-                    type="text"
-                    value={subClubQuery}
-                    onChange={(e) => setSubClubQuery(e.target.value)}
-                    placeholder="Buscar clube para seguir..."
-                    className="w-full px-2.5 py-1.5 text-xs bg-[#0e1625] border border-slate-700 rounded text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                  />
-                  {clubSearchResults.length > 0 && (
-                    <div className="mt-1 bg-[#0e1625] border border-slate-700 rounded divide-y divide-slate-800">
-                      {clubSearchResults.map((c) => (
-                        <button
-                          key={c.id}
-                          onClick={() => {
-                            updateSubs({ clubs: [...subs.clubs, c.id] });
-                            setSubClubQuery('');
-                          }}
-                          className="w-full px-2.5 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 flex items-center justify-between gap-2 cursor-pointer"
-                        >
-                          <span className="flex items-center gap-2 truncate">
-                            <ClubCrest clubId={c.id} size={18} primaryColor={c.primaryColor} secondaryColor={c.secondaryColor} accentColor={c.accentColor} abbr={c.abbr} />
-                            <span className="truncate">{c.shortName}</span>
-                          </span>
-                          <Plus className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {subs.clubs.map((cid) => {
-                      const c = state.clubs[cid];
-                      if (!c) return null;
-                      return (
-                        <span
-                          key={cid}
-                          className="inline-flex items-center gap-1.5 px-2 py-1 bg-[#0e1625] border border-slate-700 rounded text-[11px] text-slate-200"
-                        >
-                          <ClubCrest clubId={c.id} size={14} primaryColor={c.primaryColor} secondaryColor={c.secondaryColor} accentColor={c.accentColor} abbr={c.abbr} />
-                          {c.shortName}
-                          <button
-                            onClick={() => updateSubs({ clubs: subs.clubs.filter((id) => id !== cid) })}
-                            className="text-slate-500 hover:text-rose-400 cursor-pointer"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </span>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="text-[11px] text-slate-400 mb-1.5 font-medium">Jogadores seguidos ({subs.players.length})</div>
-                  <input
-                    type="text"
-                    value={subPlayerQuery}
-                    onChange={(e) => setSubPlayerQuery(e.target.value)}
-                    placeholder="Buscar jogador para seguir..."
-                    className="w-full px-2.5 py-1.5 text-xs bg-[#0e1625] border border-slate-700 rounded text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                  />
-                  {playerSearchResults.length > 0 && (
-                    <div className="mt-1 bg-[#0e1625] border border-slate-700 rounded divide-y divide-slate-800">
-                      {playerSearchResults.map((p) => {
-                        const pc = state.clubs[p.clubId];
-                        return (
-                          <button
-                            key={p.id}
-                            onClick={() => {
-                              updateSubs({ players: [...subs.players, p.id] });
-                              setSubPlayerQuery('');
-                            }}
-                            className="w-full px-2.5 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 flex items-center justify-between gap-2 cursor-pointer"
-                          >
-                            <span className="flex items-center gap-2 truncate">
-                              <PlayerFace playerId={p.id} name={p.name} size={18} primaryColor={pc?.primaryColor} />
-                              <span className="truncate">{p.name}</span>
-                              <span className="text-[10px] text-slate-500">{pc?.shortName || 'Livre'}</span>
-                            </span>
-                            <Plus className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {subs.players.map((pid) => {
-                      const p = state.players[pid];
-                      if (!p) return null;
-                      const pc = state.clubs[p.clubId];
-                      return (
-                        <span
-                          key={pid}
-                          className="inline-flex items-center gap-1.5 px-2 py-1 bg-[#0e1625] border border-slate-700 rounded text-[11px] text-slate-200"
-                        >
-                          <PlayerFace playerId={p.id} name={p.name} size={14} primaryColor={pc?.primaryColor} />
-                          {p.name}
-                          <button
-                            onClick={() => updateSubs({ players: subs.players.filter((id) => id !== pid) })}
-                            className="text-slate-500 hover:text-rose-400 cursor-pointer"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </span>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-12 flex-1 divide-y md:divide-y-0 md:divide-x divide-slate-800">
-            {/* Message list */}
-            <div className="md:col-span-5 max-h-[390px] overflow-y-auto divide-y divide-slate-800/70">
-              {filteredInbox.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-500">
-                  Nenhuma mensagem nesta categoria.
-                </div>
-              ) : (
-                filteredInbox.map((msg) => {
-                  const active = selectedMsg?.id === msg.id;
-                  return (
-                    <button
-                      key={msg.id}
-                      onClick={() => handleSelectMsg(msg)}
-                      className={`w-full text-left px-4 py-3 transition-colors cursor-pointer ${
-                        active ? 'bg-[#16233a]' : 'hover:bg-slate-800/40'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
-                        <span className="flex items-center gap-1.5 truncate">
-                          {msg.read ? (
-                            <MailOpen className="w-3 h-3 shrink-0 text-slate-500" />
-                          ) : (
-                            <Mail className="w-3 h-3 shrink-0 text-emerald-400" />
-                          )}
-                          <span className={msg.read ? 'text-slate-400' : 'text-emerald-300 font-semibold'}>
-                            {msg.from}
-                          </span>
-                        </span>
-                        <span className="font-mono-num shrink-0">{formatDatePt(msg.date).slice(0, 6)}</span>
-                      </div>
-                      <div className={`text-xs mt-1 truncate ${msg.read ? 'text-slate-300' : 'text-white font-semibold'}`}>
-                        {msg.subject}
-                      </div>
-                      {msg.action?.status === 'pending' && (
-                        <div className="text-[10px] text-amber-400 mt-1 font-medium">Ação pendente</div>
-                      )}
-                    </button>
-                  );
-                })
-              )}
-            </div>
-
-            {/* Selected email detail */}
-            <div className="md:col-span-7 p-5 flex flex-col justify-between">
-              {selectedMsg ? (
-                <>
-                  <div>
-                    <div className="text-xs text-slate-400">
-                      {selectedMsg.from} · {selectedMsg.role} · {formatDatePt(selectedMsg.date)}
-                    </div>
-                    <h4 className="font-display text-xl font-bold text-white mt-1.5">
-                      {selectedMsg.subject}
-                    </h4>
-                    <div className="text-sm text-slate-300 leading-relaxed mt-4 whitespace-pre-line">
-                      {selectedMsg.body}
-                    </div>
-                  </div>
-
-                  {/* Interactive Email Actions */}
-                  {selectedMsg.action?.type === 'incoming_bid' && (
-                    <div className="mt-6 pt-4 border-t border-slate-800">
-                      {selectedMsg.action.status === 'pending' ? (
-                        <div className="flex items-center gap-3 flex-wrap">
-                          <button
-                            onClick={() => onRespondBid(selectedMsg.id, true)}
-                            className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-md transition-colors cursor-pointer"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                            Aceitar {formatMoney(selectedMsg.action.amount)}
-                          </button>
-                          <button
-                            onClick={() => onRespondBid(selectedMsg.id, false)}
-                            className="flex items-center gap-1.5 px-4 py-2 bg-slate-800 hover:bg-rose-600/80 text-slate-200 hover:text-white text-xs font-medium rounded-md transition-colors cursor-pointer"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                            Recusar Proposta
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="text-xs font-medium text-slate-400">
-                          Status da proposta:{' '}
-                          <span className={selectedMsg.action.status === 'accepted' ? 'text-emerald-400' : 'text-rose-400'}>
-                            {selectedMsg.action.status === 'accepted' ? 'Aceita e concluída' : 'Recusada'}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {selectedMsg.action?.type === 'contract_alert' && onOpenPlayer && state.players[selectedMsg.action.playerId] && (
-                    <div className="mt-6 pt-4 border-t border-slate-800">
-                      <button
-                        onClick={() => {
-                          if (selectedMsg.action?.type === 'contract_alert') {
-                            onOpenPlayer(selectedMsg.action.playerId);
-                          }
-                        }}
-                        className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-md transition-colors cursor-pointer"
-                      >
-                        Abrir Perfil do Atleta
-                      </button>
-                    </div>
-                  )}
-
-                  {selectedMsg.action?.type === 'youth_intake' && (
-                    <div className="mt-6 pt-4 border-t border-slate-800">
-                      {selectedMsg.action.status === 'pending' ? (
-                        <div className="flex items-center gap-3 flex-wrap">
-                          <button
-                            onClick={() => onRespondYouth(selectedMsg.id, true)}
-                            className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-md transition-colors cursor-pointer"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                            Promover ao Elenco Principal
-                          </button>
-                          <button
-                            onClick={() => onRespondYouth(selectedMsg.id, false)}
-                            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-md transition-colors cursor-pointer"
-                          >
-                            Manter na Base
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="text-xs text-slate-400">
-                          Decisão registrada:{' '}
-                          <span className="text-emerald-400">
-                            {selectedMsg.action.status === 'promoted' ? 'Promovido ao elenco principal' : 'Mantido no Sub-20'}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {selectedMsg.action?.type === 'national_offer' && (
-                    <div className="mt-6 pt-4 border-t border-slate-800">
-                      {selectedMsg.action.status === 'pending' ? (
-                        <div className="flex items-center gap-3 flex-wrap">
-                          <button
-                            onClick={() => onRespondNationalOffer(selectedMsg.id, true)}
-                            className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-md transition-colors cursor-pointer"
-                          >
-                            <CountryFlag country={selectedMsg.action.nationCode} size="sm" />
-                            Aceitar Convite ({selectedMsg.action.nationName})
-                          </button>
-                          <button
-                            onClick={() => onRespondNationalOffer(selectedMsg.id, false)}
-                            className="flex items-center gap-1.5 px-4 py-2 bg-slate-800 hover:bg-rose-600/80 text-slate-200 hover:text-white text-xs font-medium rounded-md transition-colors cursor-pointer"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                            Recusar Convite
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="text-xs font-medium text-slate-400">
-                          Resposta ao convite:{' '}
-                          <span className={selectedMsg.action.status === 'accepted' ? 'text-emerald-400' : 'text-rose-400'}>
-                            {selectedMsg.action.status === 'accepted'
-                              ? `Aceito — no comando de ${selectedMsg.action.nationName}`
-                              : 'Recusado'}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  {selectedMsg.action?.type === 'club_offer' && (
-                    <div className="mt-6 pt-4 border-t border-slate-800">
-                      {selectedMsg.action.status === 'pending' ? (
-                        <div className="flex items-center gap-3 flex-wrap">
-                          <button
-                            onClick={() => onRespondClubOffer(selectedMsg.id, true)}
-                            className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-md transition-colors cursor-pointer"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                            Aceitar Contrato ({selectedMsg.action.clubName} · {formatMoney(selectedMsg.action.weeklySalary)}/s)
-                          </button>
-                          <button
-                            onClick={() => onRespondClubOffer(selectedMsg.id, false)}
-                            className="flex items-center gap-1.5 px-4 py-2 bg-slate-800 hover:bg-rose-600/80 text-slate-200 hover:text-white text-xs font-medium rounded-md transition-colors cursor-pointer"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                            Recusar
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="text-xs font-medium text-slate-400">
-                          Status da proposta:{' '}
-                          <span className={selectedMsg.action.status === 'accepted' ? 'text-emerald-400' : 'text-rose-400'}>
-                            {selectedMsg.action.status === 'accepted'
-                              ? `Aceita — agora no comando do ${selectedMsg.action.clubName}`
-                              : 'Recusada'}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div className="text-sm text-slate-400">Nenhuma mensagem selecionada.</div>
-              )}
-            </div>
-          </div>
-        </section>
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        <div className={inboxExpanded ? 'xl:col-span-12' : 'xl:col-span-8'}>
+          <InboxPanel
+            state={state}
+            expanded={inboxExpanded}
+            onToggleExpand={() => setInboxExpanded((v) => !v)}
+            onNavigate={onNavigate}
+            onMarkRead={onMarkRead}
+            onToggleRead={onToggleRead}
+            onToggleStar={onToggleStar}
+            onDeleteMessage={onDeleteMessage}
+            onClearRead={onClearRead}
+            onMarkAllRead={onMarkAllRead}
+            onRespondBid={onRespondBid}
+            onRespondYouth={onRespondYouth}
+            onRespondNationalOffer={onRespondNationalOffer}
+            onRespondClubOffer={onRespondClubOffer}
+            onOpenPlayer={onOpenPlayer}
+            onOpenClub={onOpenClub}
+            onUpdateSubscriptions={onUpdateSubscriptions}
+          />
+        </div>
 
         {/* Mini Standings + Career Stats + Quick Form */}
-        <section className="xl:col-span-4 space-y-5">
+        <section
+          className={
+            inboxExpanded
+              ? 'xl:col-span-12 grid grid-cols-1 md:grid-cols-2 gap-5 items-start'
+              : 'xl:col-span-4 space-y-5'
+          }
+        >
           <div className="bg-[#0e1625] border border-slate-800 rounded-lg overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
               <h3 className="font-display text-lg font-bold text-white truncate">

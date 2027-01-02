@@ -14,6 +14,8 @@ import {
   PositionCode,
   SaveState,
   ScoutAssignment,
+  SeasonAwardsRecord,
+  SeasonAwardWinner,
   StandingRow,
   StateCompId,
   TacticsConfig,
@@ -23,6 +25,7 @@ import { clamp, estimateMarketValue, estimateWeeklySalary, FORMATIONS, formatMon
 import { advanceInternationalDay, advanceInternationalSeason, ensureInternationalState, ensureU20Squads } from './international';
 import { advanceJobMarketDay, ensureJobMarketState } from './jobMarket';
 import { evaluateStaffAtSeasonEnd, getStaffBonuses, getStaffRecommendations } from './staff';
+import { generateDailyJournalistNews, inferClubRegion, pickJournalist } from './journalism';
 
 const SAVE_KEY = 'pro_manager_27_save_v5';
 
@@ -343,6 +346,10 @@ export function saveGameState(state: SaveState): boolean {
         (p.careerApps || 0) > 0 ||
         (p.careerGoals || 0) > 0 ||
         (p.careerAssists || 0) > 0 ||
+        !!p.releaseClause ||
+        !!p.sellOnPercent ||
+        !!p.sellOnClubId ||
+        !!p.preContractClubId ||
         keepAttrs;
       const hasTail =
         p.injuryDays !== 0 ||
@@ -386,6 +393,10 @@ export function saveGameState(state: SaveState): boolean {
             ca: p.careerApps,
             cg: p.careerGoals,
             cas: p.careerAssists,
+            rc: p.releaseClause,
+            soPct: p.sellOnPercent,
+            soClub: p.sellOnClubId,
+            pre: p.preContractClubId,
           };
           if (keepAttrs) meta.attrs = p.attributes;
           row.push(meta);
@@ -619,6 +630,10 @@ export function loadGameState(): SaveState | null {
             if (val[24].ca) p.careerApps = val[24].ca;
             if (val[24].cg) p.careerGoals = val[24].cg;
             if (val[24].cas) p.careerAssists = val[24].cas;
+            if (val[24].rc) p.releaseClause = val[24].rc;
+            if (val[24].soPct) p.sellOnPercent = val[24].soPct;
+            if (val[24].soClub) p.sellOnClubId = val[24].soClub;
+            if (val[24].pre) p.preContractClubId = val[24].pre;
             if (val[24].attrs && typeof val[24].attrs === 'object') {
               p.attributes = val[24].attrs;
             }
@@ -2242,6 +2257,26 @@ export function createNewCareer(
     },
   ];
 
+  {
+    const welcomeWriter = pickJournalist('bastidores', `welcome_${userClub.id}`, inferClubRegion(userClub));
+    const starPlayer = Object.values(players)
+      .filter((p) => p.clubId === userClub.id)
+      .sort((a, b) => b.overall - a.overall)[0];
+    inbox.splice(1, 0, {
+      id: `msg_press_welcome_${userClub.id}_${startDate}`,
+      date: startDate,
+      from: welcomeWriter.name,
+      role: welcomeWriter.role,
+      pressOutlet: welcomeWriter.outlet,
+      relatedClubId: userClub.id,
+      relatedPlayerId: starPlayer?.id,
+      subject: `Apresentação no ${userClub.shortName}: ${managerName} assume projeto de 2027`,
+      body: `O ${userClub.name} apresentou oficialmente ${managerName} como novo treinador para a temporada 2027. A expectativa interna é disputar com protagonismo ${[stateComp?.name, leagueName].filter(Boolean).join(' e ')}, cumprindo a meta traçada pela diretoria: ${userClub.objective}.\n\n${starPlayer ? `Com ${starPlayer.name} (${starPlayer.position}) como principal referência técnica do elenco, ` : ''}os primeiros treinos no CT devem definir a base tática (${tactics[userClub.id].formation}) antes da estreia oficial.\n\n— ${welcomeWriter.name}, ${welcomeWriter.outlet}`,
+      category: 'imprensa',
+      read: false,
+    });
+  }
+
   const firstYouth = Object.values(youthPlayers)[0];
   if (firstYouth) {
     inbox.push({
@@ -2755,19 +2790,22 @@ export function simulateQuickMatch(
   for (let i = 0; i < homeGoals; i++) {
     const scorer = pickScorer(homeSquad);
     if (scorer) {
+      const isPen = Math.random() < 0.095;
       scorer.stats.goals++;
-      scorer.stats.xg = Number((scorer.stats.xg + 0.25 + Math.random() * 0.45).toFixed(2));
-      const assister = pickAssister(homeSquad, scorer.id);
+      scorer.stats.xg = Number((scorer.stats.xg + (isPen ? 0.79 : 0.25 + Math.random() * 0.45)).toFixed(2));
+      const assister = isPen ? undefined : pickAssister(homeSquad, scorer.id);
       if (assister) assister.stats.assists++;
       if (includeEvents) {
         events.push({
           minute: clamp(4 + Math.floor(Math.random() * 86), 1, 90),
-          type: 'goal',
+          type: isPen ? 'penalty_goal' : 'goal',
           teamId: fixture.homeClubId,
           playerId: scorer.id,
           playerName: scorer.name,
           assistName: assister?.name,
-          text: assister
+          text: isPen
+            ? `GOL DE PÊNALTI! ${scorer.name} (${state.clubs[fixture.homeClubId]?.shortName}) converte da marca da cal!`
+            : assister
             ? `GOL de ${scorer.name} (${state.clubs[fixture.homeClubId]?.shortName}), assistência de ${assister.name}!`
             : `GOL de ${scorer.name} (${state.clubs[fixture.homeClubId]?.shortName})!`,
           isHighlight: true,
@@ -2778,19 +2816,22 @@ export function simulateQuickMatch(
   for (let i = 0; i < awayGoals; i++) {
     const scorer = pickScorer(awaySquad);
     if (scorer) {
+      const isPen = Math.random() < 0.095;
       scorer.stats.goals++;
-      scorer.stats.xg = Number((scorer.stats.xg + 0.25 + Math.random() * 0.45).toFixed(2));
-      const assister = pickAssister(awaySquad, scorer.id);
+      scorer.stats.xg = Number((scorer.stats.xg + (isPen ? 0.79 : 0.25 + Math.random() * 0.45)).toFixed(2));
+      const assister = isPen ? undefined : pickAssister(awaySquad, scorer.id);
       if (assister) assister.stats.assists++;
       if (includeEvents) {
         events.push({
           minute: clamp(4 + Math.floor(Math.random() * 86), 1, 90),
-          type: 'goal',
+          type: isPen ? 'penalty_goal' : 'goal',
           teamId: fixture.awayClubId,
           playerId: scorer.id,
           playerName: scorer.name,
           assistName: assister?.name,
-          text: assister
+          text: isPen
+            ? `GOL DE PÊNALTI! ${scorer.name} (${state.clubs[fixture.awayClubId]?.shortName}) converte da marca da cal!`
+            : assister
             ? `GOL de ${scorer.name} (${state.clubs[fixture.awayClubId]?.shortName}), assistência de ${assister.name}!`
             : `GOL de ${scorer.name} (${state.clubs[fixture.awayClubId]?.shortName})!`,
           isHighlight: true,
@@ -2858,6 +2899,71 @@ export function simulateQuickMatch(
         }
       }
     });
+
+    // Realistic match injury rate (~0.16 per team per official match, lower in friendlies)
+    const outfieldCandidates = squad.filter((p) => p.position !== 'GOL' && p.injuryDays === 0);
+    const staffInjMult = clubId === userClubId ? getStaffBonuses(state).injuryRiskMult : 1;
+    const baseMatchInjChance = (isOfficial ? 0.165 : 0.065) * staffInjMult;
+    if (outfieldCandidates.length > 0 && Math.random() < baseMatchInjChance) {
+      const weighted = outfieldCandidates.map((pl) => ({ pl, w: Math.max(1, 105 - pl.condition) }));
+      const totalW = weighted.reduce((sum, x) => sum + x.w, 0);
+      let rollW = Math.random() * totalW;
+      let victim = weighted[0].pl;
+      for (const item of weighted) {
+        rollW -= item.w;
+        if (rollW <= 0) { victim = item.pl; break; }
+      }
+      const sevRoll = Math.random();
+      const injPool =
+        sevRoll < 0.48
+          ? [
+              { name: 'Pancada na Coxa', min: 3, max: 6 },
+              { name: 'Torção Leve no Tornozelo', min: 4, max: 8 },
+            ]
+          : sevRoll < 0.84
+          ? [
+              { name: 'Estiramento Muscular', min: 10, max: 21 },
+              { name: 'Lesão na Panturrilha', min: 12, max: 24 },
+              { name: 'Entorse no Tornozelo', min: 14, max: 28 },
+            ]
+          : sevRoll < 0.96
+          ? [
+              { name: 'Ruptura de Fibras', min: 30, max: 52 },
+              { name: 'Lesão no Joelho', min: 38, max: 65 },
+            ]
+          : [
+              { name: 'Ruptura de Ligamento (LCA)', min: 120, max: 180 },
+              { name: 'Lesão de Menisco', min: 75, max: 120 },
+            ];
+      const picked = injPool[Math.floor(Math.random() * injPool.length)];
+      const days = picked.min + Math.floor(Math.random() * (picked.max - picked.min + 1));
+      victim.injuryDays = days;
+      victim.injuryName = picked.name;
+      if (includeEvents) {
+        events.push({
+          minute: clamp(8 + Math.floor(Math.random() * 78), 1, 90),
+          type: 'injury',
+          teamId: clubId,
+          playerId: victim.id,
+          playerName: victim.name,
+          text: `LESÃO! ${victim.name} (${state.clubs[clubId]?.shortName}) saiu com ${picked.name} (${days} dias fora).`,
+          isHighlight: true,
+        });
+      }
+      if (clubId === userClubId) {
+        state.inbox.unshift({
+          id: `msg_minj_${victim.id}_${fixture.date}`,
+          date: fixture.date,
+          from: 'Departamento Médico',
+          role: 'Médico do Clube',
+          subject: `Lesão na partida: ${victim.name}`,
+          body: `${victim.name} deixou o campo com ${picked.name.toLowerCase()} e deve desfalcar o elenco por cerca de ${days} dias.`,
+          category: 'lesao',
+          read: false,
+          important: true,
+        });
+      }
+    }
 
     if (isOfficial) {
       Object.values(state.players).forEach((p) => {
@@ -3663,6 +3769,76 @@ export function startNextSeason(state: SaveState): {
     }
   });
 
+  // Archive official annual season awards BEFORE resetting player stats
+  const awardLeagueId = state.clubs[userClubId]?.leagueId || 'brasileirao';
+  const awardClubIds = new Set(
+    Object.values(state.clubs)
+      .filter((c) => c.leagueId === awardLeagueId)
+      .map((c) => c.id)
+  );
+  const awardPool = Object.values(state.players).filter((p) => awardClubIds.has(p.clubId) && p.stats.apps > 0);
+  if (awardPool.length > 0) {
+    const avgRat = (pl: Player) => (pl.stats.ratingCount > 0 ? pl.stats.ratingSum / pl.stats.ratingCount : 0);
+    const awScore = (pl: Player) => avgRat(pl) * 10 + pl.stats.goals * 1.4 + pl.stats.assists * 0.9 + pl.stats.cleanSheets * 1.2;
+    const toWinner = (pl: Player | undefined, label: string): SeasonAwardWinner | undefined =>
+      pl ? { playerId: pl.id, playerName: pl.name, clubId: pl.clubId, position: pl.position, statLabel: label } : undefined;
+    const mvp = [...awardPool].sort((a, b) => awScore(b) - awScore(a))[0];
+    const topScorer = [...awardPool].sort((a, b) => b.stats.goals - a.stats.goals || b.stats.assists - a.stats.assists)[0];
+    const topAssister = [...awardPool].sort((a, b) => b.stats.assists - a.stats.assists || b.stats.goals - a.stats.goals)[0];
+    const goldenGlove = [...awardPool].filter((p) => p.position === 'GOL').sort((a, b) => b.stats.cleanSheets - a.stats.cleanSheets || avgRat(b) - avgRat(a))[0];
+    const goldenBoy = [...awardPool].filter((p) => p.age <= 21).sort((a, b) => awScore(b) - awScore(a))[0];
+    const pickTots = (pos: string[], n: number) =>
+      [...awardPool].filter((p) => pos.includes(p.position)).sort((a, b) => awScore(b) - awScore(a)).slice(0, n);
+    const totsPlayers = [
+      ...pickTots(['GOL'], 1),
+      ...pickTots(['LE'], 1),
+      ...pickTots(['ZAG'], 2),
+      ...pickTots(['LD'], 1),
+      ...pickTots(['VOL', 'MC', 'MEI', 'ME', 'MD'], 3),
+      ...pickTots(['PE', 'PD', 'ATA'], 3),
+    ];
+    const rec: SeasonAwardsRecord = {
+      year: oldYear,
+      leagueId: awardLeagueId,
+      mvp: toWinner(mvp, `Nota ${avgRat(mvp).toFixed(2)}`),
+      topScorer: toWinner(topScorer, `${topScorer.stats.goals} gol(s)`),
+      topAssister: toWinner(topAssister, `${topAssister.stats.assists} assist.`),
+      goldenGlove: goldenGlove ? toWinner(goldenGlove, `${goldenGlove.stats.cleanSheets} jogo(s) s/ sofrer gol`) : undefined,
+      goldenBoy: goldenBoy ? toWinner(goldenBoy, `${goldenBoy.age} anos · Nota ${avgRat(goldenBoy).toFixed(2)}`) : undefined,
+      teamOfSeason: totsPlayers.map((pl) => ({
+        playerId: pl.id,
+        playerName: pl.name,
+        clubId: pl.clubId,
+        position: pl.position,
+        statLabel: `${pl.stats.goals}G · ${pl.stats.assists}A`,
+      })),
+    };
+    if (!state.seasonAwards) state.seasonAwards = [];
+    state.seasonAwards.unshift(rec);
+    state.inbox.unshift({
+      id: `msg_awards_${oldYear}`,
+      date: `${newYear}-01-01`,
+      from: 'Cerimônia Oficial',
+      role: getCompetitionName(awardLeagueId),
+      subject: `Premiação Oficial da Temporada ${oldYear}`,
+      body: [
+        `Os vencedores oficiais da temporada ${oldYear} foram anunciados:`,
+        mvp ? `• Craque da Temporada: ${mvp.name} (${state.clubs[mvp.clubId]?.shortName}) — nota ${avgRat(mvp).toFixed(2)}` : '',
+        topScorer ? `• Artilheiro: ${topScorer.name} (${state.clubs[topScorer.clubId]?.shortName}) — ${topScorer.stats.goals} gols` : '',
+        topAssister ? `• Líder em Assistências: ${topAssister.name} (${state.clubs[topAssister.clubId]?.shortName}) — ${topAssister.stats.assists} assistências` : '',
+        goldenGlove ? `• Luva de Ouro: ${goldenGlove.name} (${state.clubs[goldenGlove.clubId]?.shortName}) — ${goldenGlove.stats.cleanSheets} jogos sem sofrer gol` : '',
+        goldenBoy ? `• Revelação Sub-21: ${goldenBoy.name} (${state.clubs[goldenBoy.clubId]?.shortName})` : '',
+        '',
+        'Confira a Seleção da Temporada completa na aba Histórico → Prêmios & Recordes.',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      category: 'competicao',
+      read: false,
+      important: true,
+    });
+  }
+
   // Age players, process realistic veteran retirements (36+), and reset season stats
   const squadCountByClub = new Map<string, number>();
   Object.values(state.players).forEach((p) => {
@@ -3672,6 +3848,8 @@ export function startNextSeason(state: SaveState): {
   });
   const retiredUserNames: string[] = [];
   const expiredUserNames: string[] = [];
+  const preContractJoined: string[] = [];
+  const preContractLeft: string[] = [];
   const retiredIds = new Set<string>();
 
   Object.values(state.players).forEach((p) => {
@@ -3699,7 +3877,30 @@ export function startNextSeason(state: SaveState): {
     p.injuryName = undefined;
     p.suspendedMatches = 0;
     p.calledUpFor = undefined;
-    if (p.clubId !== userClubId && p.clubId !== 'free_agent' && !p.loan && p.contractUntil <= state.seasonYear) {
+    if (p.preContractClubId && state.clubs[p.preContractClubId] && p.contractUntil <= oldYear) {
+      const destId = p.preContractClubId;
+      const oldClubId = p.clubId;
+      if (destId === userClubId) {
+        preContractJoined.push(`${p.name} (${p.position}, ex-${state.clubs[oldClubId]?.shortName || 'Livre'})`);
+      } else if (oldClubId === userClubId) {
+        preContractLeft.push(`${p.name} (${p.position}, para o ${state.clubs[destId].shortName})`);
+      }
+      p.clubId = destId;
+      p.contractUntil = newYear + 3;
+      p.transferListed = false;
+      p.playingTimePromise = undefined;
+      p.preContractClubId = undefined;
+      p.morale = Math.max(75, p.morale);
+      state.transfers.unshift({
+        id: `tr_bosman_${p.id}_${newYear}`,
+        date: `${newYear}-01-01`,
+        playerId: p.id,
+        playerName: p.name,
+        fromClubId: oldClubId,
+        toClubId: destId,
+        fee: 0,
+      });
+    } else if (p.clubId !== userClubId && p.clubId !== 'free_agent' && !p.loan && p.contractUntil <= state.seasonYear) {
       p.contractUntil = newYear + 2;
     } else if (
       p.clubId === userClubId &&
@@ -3778,11 +3979,35 @@ export function startNextSeason(state: SaveState): {
   Object.values(state.players).forEach((p) => {
     if (p.loan && p.loan.untilSeasonYear <= newYear) {
       const parentClub = state.clubs[p.loan.fromClubId];
-      const currentClubId = p.clubId;
+      const currentClub = state.clubs[p.clubId];
+      if (p.loan.buyObligation && p.loan.buyOptionFee && parentClub && currentClub && currentClub.balance >= p.loan.buyOptionFee * 0.5) {
+        const fee = p.loan.buyOptionFee;
+        currentClub.transferBudget = Math.max(0, currentClub.transferBudget - fee);
+        currentClub.balance -= fee;
+        parentClub.transferBudget += fee;
+        parentClub.balance += fee;
+        p.contractUntil = newYear + 3;
+        state.transfers.unshift({
+          id: `tr_oblig_${p.id}_${newYear}`,
+          date: `${newYear}-01-01`,
+          playerId: p.id,
+          playerName: p.name,
+          fromClubId: parentClub.id,
+          toClubId: currentClub.id,
+          fee,
+        });
+        if (currentClub.id === userClubId) {
+          returnedOutNames.push(`${p.name} (compra obrigatória concluída por ${formatMoney(fee)})`);
+        } else if (parentClub.id === userClubId) {
+          returnedInNames.push(`${p.name} (vendido em definitivo por ${formatMoney(fee)})`);
+        }
+        delete p.loan;
+        return;
+      }
       if (parentClub) {
         if (parentClub.id === userClubId) {
-          returnedInNames.push(`${p.name} (${p.position}, volta de ${state.clubs[currentClubId]?.shortName || currentClubId})`);
-        } else if (currentClubId === userClubId) {
+          returnedInNames.push(`${p.name} (${p.position}, volta de ${currentClub?.shortName || p.clubId})`);
+        } else if (p.clubId === userClubId) {
           returnedOutNames.push(`${p.name} (${p.position}, retorna ao ${parentClub.shortName})`);
         }
         p.clubId = parentClub.id;
@@ -3793,6 +4018,22 @@ export function startNextSeason(state: SaveState): {
       delete p.loan;
     }
   });
+  if (preContractJoined.length > 0 || preContractLeft.length > 0) {
+    const parts: string[] = [];
+    if (preContractJoined.length > 0) parts.push(`Chegaram sem custo:\n${preContractJoined.map((x) => `• ${x}`).join('\n')}`);
+    if (preContractLeft.length > 0) parts.push(`Saíram por pré-contrato:\n${preContractLeft.map((x) => `• ${x}`).join('\n')}`);
+    state.inbox.unshift({
+      id: `msg_bosman_${newYear}`,
+      date: `${newYear}-01-01`,
+      from: 'Departamento Jurídico',
+      role: 'Pré-Contratos (Bosman)',
+      subject: `Movimentações de pré-contrato — ${newYear}`,
+      body: parts.join('\n\n'),
+      category: 'transferencia',
+      read: false,
+      important: true,
+    });
+  }
 
   // Periodic staff evaluation & expiring contract alerts
   const staffAlerts = evaluateStaffAtSeasonEnd(state, newYear);
@@ -4133,12 +4374,12 @@ export function advanceOneDay(state: SaveState): { matchToday: Fixture | null; m
       state.training.intensity === 'pesada' ? 0.06 : state.training.intensity === 'normal' ? 0.038 : 0.02;
     const baseInjuryChance =
       state.training.focus === 'recuperacao'
-        ? 0.004
+        ? 0.0018
         : state.training.intensity === 'pesada'
-        ? 0.025
+        ? 0.016
         : state.training.intensity === 'normal'
-        ? 0.006
-        : 0.002;
+        ? 0.0065
+        : 0.0022;
     const injuryChance = baseInjuryChance * staffBonus.injuryRiskMult;
 
     const applyIncrementalGrowth = (pl: Player) => {
@@ -4187,8 +4428,11 @@ export function advanceOneDay(state: SaveState): { matchToday: Fixture | null; m
       const fatigueInjMult = p.condition < 60 ? 2.6 : p.condition < 72 ? 1.75 : 1.0;
       const profInjMult = pers.professionalism >= 15 ? 0.82 : pers.professionalism <= 8 ? 1.22 : 1.0;
       if (p.injuryDays === 0 && Math.random() < injuryChance * fatigueInjMult * profInjMult) {
-        const days = 5 + Math.floor(Math.random() * 14);
-        const injNames = ['Estiramento muscular leve', 'Contratura na panturrilha', 'Entorse leve no tornozelo', 'Desgaste muscular'];
+        const isModerateTear = Math.random() < 0.12;
+        const days = isModerateTear ? 20 + Math.floor(Math.random() * 19) : 3 + Math.floor(Math.random() * 16);
+        const injNames = isModerateTear
+          ? ['Estiramento muscular moderado', 'Lesão na coxa posterior', 'Entorse moderada no tornozelo']
+          : ['Estiramento muscular leve', 'Contratura na panturrilha', 'Entorse leve no tornozelo', 'Desgaste muscular'];
         p.injuryDays = days;
         p.injuryName = injNames[Math.floor(Math.random() * injNames.length)];
         state.inbox.unshift({
@@ -4570,13 +4814,17 @@ export function advanceOneDay(state: SaveState): { matchToday: Fixture | null; m
                   subs.categories.transferencias &&
                   (subs.clubs.includes(seller.id) || subs.clubs.includes(buyer.id) || subs.players.includes(p.id))
                 ) {
+                  const writer = pickJournalist('mercado', `sub_tr_${p.id}_${nextDate}`, inferClubRegion(buyer));
                   state.inbox.unshift({
                     id: `msg_sub_tr_${p.id}_${nextDate}`,
                     date: nextDate,
-                    from: 'Assinatura · Mercado',
-                    role: 'Boletim de Notícias',
-                    subject: `Transferência: ${p.name} (${seller.shortName} → ${buyer.shortName})`,
-                    body: `O ${buyer.name} acertou a contratação de ${p.name} (${p.position}, ${p.age} anos, OVR ${p.overall}) junto ao ${seller.name} por ${formatMoney(fee)}.\n\nVocê recebeu esta notícia porque segue ${subs.players.includes(p.id) ? p.name : subs.clubs.includes(buyer.id) ? buyer.shortName : seller.shortName}.`,
+                    from: writer.name,
+                    role: writer.role,
+                    pressOutlet: writer.outlet,
+                    relatedPlayerId: p.id,
+                    relatedClubId: buyer.id,
+                    subject: `Mercado fechado: ${p.name} troca o ${seller.shortName} pelo ${buyer.shortName}`,
+                    body: `Apuração de ${writer.name} (${writer.outlet}): o ${buyer.name} acertou oficialmente a contratação de ${p.name} (${p.position}, ${p.age} anos) junto ao ${seller.name} por ${formatMoney(fee)}.\n\nO negócio movimenta os bastidores da janela e altera diretamente o planejamento esportivo dos dois clubes.\n\nVocê recebeu esta notícia porque segue ${subs.players.includes(p.id) ? p.name : subs.clubs.includes(buyer.id) ? buyer.shortName : seller.shortName}.`,
                     category: 'transferencia',
                     read: false,
                     isSubscription: true,
@@ -4631,13 +4879,17 @@ export function advanceOneDay(state: SaveState): { matchToday: Fixture | null; m
               subs.categories.transferencias &&
               (subs.clubs.includes(club.id) || subs.players.includes(fa.id))
             ) {
+              const writer = pickJournalist('mercado', `sub_fa_${fa.id}_${nextDate}`, inferClubRegion(club));
               state.inbox.unshift({
                 id: `msg_sub_fa_${fa.id}_${nextDate}`,
                 date: nextDate,
-                from: 'Assinatura · Mercado',
-                role: 'Boletim de Notícias',
-                subject: `Contratação livre: ${fa.name} no ${club.shortName}`,
-                body: `${fa.name} (${fa.position}, ${fa.age} anos) assinou sem custos com o ${club.name}.\n\nVocê recebeu esta notícia porque segue ${subs.players.includes(fa.id) ? fa.name : club.shortName}.`,
+                from: writer.name,
+                role: writer.role,
+                pressOutlet: writer.outlet,
+                relatedPlayerId: fa.id,
+                relatedClubId: club.id,
+                subject: `Reforço sem custos: ${club.shortName} anuncia ${fa.name}`,
+                body: `O ${club.name} confirmou a chegada de ${fa.name} (${fa.position}, ${fa.age} anos), que estava livre no mercado. Segundo ${writer.name} (${writer.outlet}), o atleta já realiza exames médicos e assina até ${fa.contractUntil}.\n\nVocê recebeu esta notícia porque segue ${subs.players.includes(fa.id) ? fa.name : club.shortName}.`,
                 category: 'transferencia',
                 read: false,
                 isSubscription: true,
@@ -4777,16 +5029,22 @@ export function advanceOneDay(state: SaveState): { matchToday: Fixture | null; m
             : '';
           return `• [${getCompetitionShortName(f.competition)}] ${h} ${f.homeGoals}×${f.awayGoals} ${a}${pen}`;
         });
+        const firstFx = followedClubMatches[0];
+        const firstClub = state.clubs[firstFx.homeClubId];
+        const clubWriter = pickJournalist('jogo', `sub_clubs_${nextDate}`, inferClubRegion(firstClub));
         state.inbox.unshift({
           id: `msg_sub_clubs_${nextDate}`,
           date: nextDate,
-          from: 'Assinatura · Clubes',
-          role: 'Resumo de Resultados',
+          from: clubWriter.name,
+          role: clubWriter.role,
+          pressOutlet: clubWriter.outlet,
+          relatedClubId: firstFx.homeClubId,
+          relatedCompetition: firstFx.competition,
           subject:
             followedClubMatches.length === 1
-              ? `Resultado seguido: ${state.clubs[followedClubMatches[0].homeClubId]?.shortName} ${followedClubMatches[0].homeGoals}×${followedClubMatches[0].awayGoals} ${state.clubs[followedClubMatches[0].awayClubId]?.shortName}`
+              ? `Placar seguido: ${state.clubs[firstFx.homeClubId]?.shortName} ${firstFx.homeGoals}×${firstFx.awayGoals} ${state.clubs[firstFx.awayClubId]?.shortName}`
               : `Resultados dos clubes que você segue (${followedClubMatches.length})`,
-          body: `Confira os placares do dia envolvendo os clubes assinados:\n\n${lines.join('\n')}`,
+          body: `Confira os placares do dia envolvendo os clubes assinados:\n\n${lines.join('\n')}\n\n— ${clubWriter.name}, ${clubWriter.outlet}`,
           category: 'competicao',
           read: false,
           isSubscription: true,
@@ -4812,13 +5070,16 @@ export function advanceOneDay(state: SaveState): { matchToday: Fixture | null; m
             return `• ${h} ${f.homeGoals}×${f.awayGoals} ${a}`;
           });
           const compName = getCompetitionName(compId as CompetitionType);
+          const compWriter = pickJournalist('jogo', `sub_comp_${compId}_${nextDate}`, inferClubRegion(state.clubs[matches[0].homeClubId]));
           state.inbox.unshift({
             id: `msg_sub_comp_${compId}_${nextDate}`,
             date: nextDate,
-            from: 'Assinatura · Competições',
-            role: compName,
-            subject: `Rodada: ${compName} (${matches.length} jogos)`,
-            body: `Principais resultados da rodada na competição que você segue:\n\n${lines.join('\n')}${matches.length > 6 ? `\n\n...e mais ${matches.length - 6} partida(s).` : ''}`,
+            from: compWriter.name,
+            role: `${compWriter.outlet} · ${compName}`,
+            pressOutlet: compWriter.outlet,
+            relatedCompetition: compId as CompetitionType,
+            subject: `Resumo da rodada: ${compName} (${matches.length} jogos)`,
+            body: `Principais resultados do dia na competição que você segue:\n\n${lines.join('\n')}${matches.length > 6 ? `\n\n...e mais ${matches.length - 6} partida(s).` : ''}\n\nCobertura: ${compWriter.name} (${compWriter.outlet}).`,
             category: 'competicao',
             read: false,
             isSubscription: true,
@@ -4847,6 +5108,13 @@ export function advanceOneDay(state: SaveState): { matchToday: Fixture | null; m
     }
   }
   messagesAdded += intlMsgs + jmMsgs;
+
+  // Daily realistic press dispatch (rumors, derby previews, columns, wonderkids, round reviews)
+  const pressMsg = generateDailyJournalistNews(state, nextDate, getCompetitionShortName);
+  if (pressMsg) {
+    state.inbox.unshift(pressMsg);
+    messagesAdded++;
+  }
 
   return { matchToday, messagesAdded };
 }
@@ -4937,3 +5205,84 @@ export function getTopCleanSheets(competition: CompetitionType, state: SaveState
     .sort((a, b) => b.stats.cleanSheets - a.stats.cleanSheets || b.overall - a.overall)
     .slice(0, limit);
 }
+
+export function getTopDiscipline(competition: CompetitionType, state: SaveState, limit = 12): Player[] {
+  let clubIds: Set<string>;
+  if (competition in LEAGUES) {
+    clubIds = new Set(Object.values(state.clubs).filter((c) => c.leagueId === competition).map((c) => c.id));
+  } else if (competition in STATE_COMPETITIONS) {
+    clubIds = new Set(Object.values(state.clubs).filter((c) => c.stateCompId === competition).map((c) => c.id));
+  } else {
+    clubIds = new Set(Object.keys(state.clubs));
+  }
+  return Object.values(state.players)
+    .filter((p) => clubIds.has(p.clubId) && (p.stats.yellowCards > 0 || p.stats.redCards > 0))
+    .sort(
+      (a, b) =>
+        b.stats.redCards * 3 + b.stats.yellowCards - (a.stats.redCards * 3 + a.stats.yellowCards) ||
+        b.stats.redCards - a.stats.redCards
+    )
+    .slice(0, limit);
+}
+
+export function getPlayerReleaseClause(player: Player): number {
+  if (player.releaseClause && player.releaseClause > 0) return player.releaseClause;
+  if (player.clubId === 'free_agent') return 0;
+  const ageMult = player.age <= 22 ? 2.4 : player.age <= 26 ? 2.0 : player.age <= 29 ? 1.7 : 1.35;
+  return Math.max(500_000, Math.round((player.marketValue * ageMult) / 100_000) * 100_000);
+}
+
+export interface HeadToHeadSummary {
+  played: number;
+  aWins: number;
+  draws: number;
+  bWins: number;
+  aGoals: number;
+  bGoals: number;
+  recent: { date: string; homeClubId: string; awayClubId: string; homeGoals: number; awayGoals: number; competition: CompetitionType }[];
+}
+
+export function getHeadToHead(clubAId: string, clubBId: string, state: SaveState): HeadToHeadSummary {
+  const matches = state.fixtures
+    .filter(
+      (f) =>
+        f.played &&
+        f.homeGoals !== undefined &&
+        f.awayGoals !== undefined &&
+        ((f.homeClubId === clubAId && f.awayClubId === clubBId) ||
+          (f.homeClubId === clubBId && f.awayClubId === clubAId))
+    )
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  let aWins = 0;
+  let draws = 0;
+  let bWins = 0;
+  let aGoals = 0;
+  let bGoals = 0;
+  for (const f of matches) {
+    const gA = f.homeClubId === clubAId ? (f.homeGoals ?? 0) : (f.awayGoals ?? 0);
+    const gB = f.homeClubId === clubAId ? (f.awayGoals ?? 0) : (f.homeGoals ?? 0);
+    aGoals += gA;
+    bGoals += gB;
+    if (gA > gB) aWins++;
+    else if (gA < gB) bWins++;
+    else draws++;
+  }
+  return {
+    played: matches.length,
+    aWins,
+    draws,
+    bWins,
+    aGoals,
+    bGoals,
+    recent: matches.slice(0, 4).map((f) => ({
+      date: f.date,
+      homeClubId: f.homeClubId,
+      awayClubId: f.awayClubId,
+      homeGoals: f.homeGoals ?? 0,
+      awayGoals: f.awayGoals ?? 0,
+      competition: f.competition,
+    })),
+  };
+}
+

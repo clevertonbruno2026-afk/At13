@@ -290,6 +290,10 @@ export interface Player {
   careerApps?: number;
   careerGoals?: number;
   careerAssists?: number;
+  releaseClause?: number;
+  sellOnPercent?: number;
+  sellOnClubId?: string;
+  preContractClubId?: string;
 }
 
 export interface Club {
@@ -478,6 +482,7 @@ export interface TransferBidAction {
   playerId: string;
   fromClubId: string;
   amount: number;
+  sellOnPercent?: number;
   status: 'pending' | 'accepted' | 'rejected';
 }
 
@@ -521,6 +526,10 @@ export interface InboxMessage {
   read: boolean;
   important?: boolean;
   isSubscription?: boolean;
+  pressOutlet?: string;
+  relatedPlayerId?: string;
+  relatedClubId?: string;
+  relatedCompetition?: CompetitionType;
   action?:
     | TransferBidAction
     | ContractAlertAction
@@ -776,6 +785,26 @@ export interface SaveState {
   timeline?: TimelineEvent[];
   delegations?: StaffDelegations;
   newsSubscriptions?: NewsSubscriptionsState;
+  seasonAwards?: SeasonAwardsRecord[];
+}
+
+export interface SeasonAwardWinner {
+  playerId: string;
+  playerName: string;
+  clubId: string;
+  position: PositionCode;
+  statLabel: string;
+}
+
+export interface SeasonAwardsRecord {
+  year: number;
+  leagueId: LeagueId;
+  mvp?: SeasonAwardWinner;
+  topScorer?: SeasonAwardWinner;
+  topAssister?: SeasonAwardWinner;
+  goldenGlove?: SeasonAwardWinner;
+  goldenBoy?: SeasonAwardWinner;
+  teamOfSeason: SeasonAwardWinner[];
 }
 
 export interface NewsSubscriptionsState {
@@ -872,9 +901,16 @@ export interface MatchStats {
   awayGoalKicks?: number;
 }
 
+export interface RefereeProfile {
+  name: string;
+  label: 'Rigoroso' | 'Equilibrado' | 'Permissivo';
+  strictness: number; // ~0.78 - 1.32 multiplier on fouls/cards
+  penTendency: number; // ~0.82 - 1.25 multiplier on penalty calls
+}
+
 export interface VarReviewState {
   team: 'home' | 'away';
-  reason: 'impedimento' | 'gol_duvidoso';
+  reason: 'impedimento' | 'gol_duvidoso' | 'penalti' | 'vermelho';
   playerName: string;
   decision: 'checking' | 'confirmed' | 'cancelled';
   timer: number;
@@ -1103,9 +1139,29 @@ export interface LiveMatchState {
   cornerFlash?: { team: 'home' | 'away'; cornerX: number; cornerY: number; takerName: string; timer: number } | null;
   varReview?: VarReviewState | null;
   pendingVarGoal?: PendingVarGoal | null;
+  pendingVarPenalty?: {
+    team: 'home' | 'away';
+    foulerId: string;
+    foulerName: string;
+    minDisplay: number;
+    added?: number;
+    isValid: boolean;
+  } | null;
+  pendingVarRed?: {
+    team: 'home' | 'away';
+    foulerId: string;
+    foulerName: string;
+    minDisplay: number;
+    added?: number;
+    confirmRed: boolean;
+  } | null;
   pendingPenalty?: PendingPenaltyState | null;
   pendingFreeKick?: PendingFreeKickState | null;
   pendingInjury?: PendingInjuryState | null;
+  referee?: RefereeProfile;
+  homeCaptainLeadership?: number;
+  awayCaptainLeadership?: number;
+  isInternationalTrip?: boolean;
   injuriesLog?: { playerId: string; injuryName: string; injuryDays: number }[];
   penaltyShootout?: PenaltyShootoutState | null;
   dots: PitchDot[];

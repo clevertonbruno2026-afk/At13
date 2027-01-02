@@ -13,6 +13,7 @@ import {
 } from '../types/fm';
 import { FORMATIONS, getOverallColorClass, getPositionColorClass, getPositionGroup } from '../engine/attributes';
 import { calculateTacticalEffectiveness, getTeamStrength, pickBestLineup } from '../engine/season';
+import { PlayerFace } from './PlayerFace';
 import { RefreshCw, Shield, User, Wand2, Zap } from 'lucide-react';
 
 interface TacticsViewProps {
@@ -376,23 +377,53 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
                   className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group cursor-pointer focus:outline-none"
                 >
                   <div className="relative">
-                    <div
-                      className={`w-9 h-9 rounded-full flex items-center justify-center font-mono-num text-xs font-bold border-2 transition-transform ${
-                        isSelected
-                          ? 'scale-115 border-amber-300 ring-4 ring-amber-400/35'
-                          : isUnavail
-                          ? 'border-rose-400'
-                          : fit === 'out'
-                          ? 'border-amber-400'
-                          : 'border-white group-hover:scale-105'
-                      }`}
-                      style={{
-                        backgroundColor: idx === 0 ? '#d97706' : club.primaryColor,
-                        color: '#ffffff',
-                      }}
-                    >
-                      {p?.number ?? idx + 1}
-                    </div>
+                    {p ? (
+                      <div
+                        className={`rounded-full border-2 transition-transform overflow-hidden bg-[#0f172a] ${
+                          isSelected
+                            ? 'scale-110 border-amber-300 ring-4 ring-amber-400/35'
+                            : isUnavail
+                            ? 'border-rose-400'
+                            : fit === 'out'
+                            ? 'border-amber-400'
+                            : 'border-white group-hover:scale-105'
+                        }`}
+                      >
+                        <PlayerFace
+                          playerId={p.id}
+                          name={p.name}
+                          size={38}
+                          primaryColor={idx === 0 ? '#d97706' : club.primaryColor}
+                          secondaryColor={club.secondaryColor}
+                          age={p.age}
+                          nationality={p.nationality}
+                          className="border-0 rounded-full"
+                        />
+                      </div>
+                    ) : (
+                      <div
+                        className={`w-9 h-9 rounded-full flex items-center justify-center font-mono-num text-xs font-bold border-2 transition-transform ${
+                          isSelected ? 'scale-115 border-amber-300 ring-4 ring-amber-400/35' : 'border-white'
+                        }`}
+                        style={{
+                          backgroundColor: idx === 0 ? '#d97706' : club.primaryColor,
+                          color: '#ffffff',
+                        }}
+                      >
+                        {idx + 1}
+                      </div>
+                    )}
+                    {p && (
+                      <span
+                        className="absolute -bottom-0.5 -right-1 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-mono-num font-bold flex items-center justify-center border border-[#080d17]"
+                        style={{
+                          backgroundColor: idx === 0 ? '#d97706' : club.primaryColor,
+                          color: '#ffffff',
+                        }}
+                      >
+                        {p.number}
+                      </span>
+                    )}
                     {isCapt && (
                       <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-400 text-[#080d17] text-[9px] font-bold flex items-center justify-center">
                         C
@@ -581,6 +612,15 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
+                  <PlayerFace
+                    playerId={p.id}
+                    name={p.name}
+                    size={26}
+                    primaryColor={club.primaryColor}
+                    secondaryColor={club.secondaryColor}
+                    age={p.age}
+                    nationality={p.nationality}
+                  />
                   <span className={`font-mono-num text-xs font-bold w-8 ${getPositionColorClass(p.position)}`}>
                     {p.position}
                   </span>
@@ -623,6 +663,15 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
+                  <PlayerFace
+                    playerId={p.id}
+                    name={p.name}
+                    size={26}
+                    primaryColor={club.primaryColor}
+                    secondaryColor={club.secondaryColor}
+                    age={p.age}
+                    nationality={p.nationality}
+                  />
                   <span className={`font-mono-num text-xs font-bold w-8 ${getPositionColorClass(p.position)}`}>
                     {p.position}
                   </span>

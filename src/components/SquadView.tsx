@@ -708,6 +708,9 @@ export const SquadView: React.FC<SquadViewProps> = ({ state, onSelectPlayer, onT
                           name={p.name}
                           size={28}
                           primaryColor={state.clubs[p.clubId]?.primaryColor}
+                          secondaryColor={state.clubs[p.clubId]?.secondaryColor}
+                          age={p.age}
+                          nationality={p.nationality}
                         />
                         <div className="min-w-0">
                           <div className="font-medium text-slate-100">

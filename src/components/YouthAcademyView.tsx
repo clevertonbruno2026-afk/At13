@@ -7,6 +7,7 @@ import {
   getPositionGroup,
   getStarRating,
 } from '../engine/attributes';
+import { PlayerFace } from './PlayerFace';
 import { ArrowUpRight, Star } from 'lucide-react';
 
 interface YouthAcademyViewProps {
@@ -110,21 +111,32 @@ export const YouthAcademyView: React.FC<YouthAcademyViewProps> = ({
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <span className={`font-mono-num text-xs font-bold ${getPositionColorClass(p.position)}`}>
-                        {p.position}
-                      </span>
-                      <button
-                        onClick={() => onSelectPlayer(p)}
-                        className="block font-display text-xl font-bold text-white hover:text-emerald-300 text-left mt-0.5 cursor-pointer"
-                      >
-                        {p.name}
-                      </button>
-                      <div className="text-xs text-slate-400 mt-0.5">
-                        {p.age} anos · Pé {p.preferredFoot} · {p.nationality}
+                    <div className="flex items-start gap-3 min-w-0">
+                      <PlayerFace
+                        playerId={p.id}
+                        name={p.name}
+                        size={44}
+                        primaryColor={state.clubs[state.manager.clubId]?.primaryColor}
+                        secondaryColor={state.clubs[state.manager.clubId]?.secondaryColor}
+                        age={p.age}
+                        nationality={p.nationality}
+                      />
+                      <div className="min-w-0">
+                        <span className={`font-mono-num text-xs font-bold ${getPositionColorClass(p.position)}`}>
+                          {p.position}
+                        </span>
+                        <button
+                          onClick={() => onSelectPlayer(p)}
+                          className="block font-display text-xl font-bold text-white hover:text-emerald-300 text-left mt-0.5 cursor-pointer truncate max-w-full"
+                        >
+                          {p.name}
+                        </button>
+                        <div className="text-xs text-slate-400 mt-0.5">
+                          {p.age} anos · Pé {p.preferredFoot} · {p.nationality}
+                        </div>
                       </div>
                     </div>
-                    <div className="text-right">
+                    <div className="text-right shrink-0">
                       <div className={`font-mono-num text-2xl font-bold ${getOverallColorClass(p.overall)}`}>
                         {p.overall}
                       </div>

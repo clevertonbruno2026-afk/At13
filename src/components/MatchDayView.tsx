@@ -407,8 +407,8 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
           drawNet(ctx, pad - goalDepth, (h - goalH) / 2, goalDepth, goalH, 'left');
           drawNet(ctx, w - pad, (h - goalH) / 2, goalDepth, goalH, 'right');
 
-          // VAR Offside Lines Overlay on Pitch
-          if (m.varReview) {
+          // VAR Offside Lines Overlay on Pitch (offside/goal checks only)
+          if (m.varReview && (m.varReview.reason === 'impedimento' || m.varReview.reason === 'gol_duvidoso')) {
             const defLinePx = pad + (m.varReview.lineX / 100) * pw;
             const attLinePx = pad + (m.varReview.attackerX / 100) * pw;
             const minX = Math.min(defLinePx, attLinePx);
@@ -1686,6 +1686,11 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                 {live.weather}
               </span>
             )}
+            {live.referee && (
+              <span className="hidden lg:inline-flex items-center gap-1 shrink-0 text-slate-400">
+                · Árb. {live.referee.name} ({live.referee.label})
+              </span>
+            )}
           </div>
         </div>
 
@@ -1896,7 +1901,19 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                           : 'bg-rose-400'
                       }`}
                     />
-                    {live.varReview.decision === 'checking'
+                    {live.varReview.reason === 'penalti'
+                      ? live.varReview.decision === 'checking'
+                        ? 'VAR · REVISANDO PÊNALTI'
+                        : live.varReview.decision === 'confirmed'
+                        ? 'PÊNALTI CONFIRMADO PELO VAR'
+                        : 'PÊNALTI ANULADO PELO VAR'
+                      : live.varReview.reason === 'vermelho'
+                      ? live.varReview.decision === 'checking'
+                        ? 'VAR · REVISANDO EXPULSÃO'
+                        : live.varReview.decision === 'confirmed'
+                        ? 'VERMELHO MANTIDO PELO VAR'
+                        : 'VERMELHO RETIRADO · AMARELO'
+                      : live.varReview.decision === 'checking'
                       ? 'VAR · REVISANDO IMPEDIMENTO'
                       : live.varReview.decision === 'confirmed'
                       ? 'GOL CONFIRMADO PELO VAR'
@@ -1904,7 +1921,19 @@ export const MatchDayView: React.FC<MatchDayViewProps> = ({
                   </div>
                   <div className="text-[11px] font-medium opacity-90 mt-0.5">
                     {live.varReview.playerName}
-                    {live.varReview.decision === 'checking'
+                    {live.varReview.reason === 'penalti'
+                      ? live.varReview.decision === 'checking'
+                        ? ' · Árbitro analisa lance na área no monitor...'
+                        : live.varReview.decision === 'confirmed'
+                        ? ' · Marcação confirmada!'
+                        : ' · Sem falta para pênalti'
+                      : live.varReview.reason === 'vermelho'
+                      ? live.varReview.decision === 'checking'
+                        ? ' · Checando intensidade do lance...'
+                        : live.varReview.decision === 'confirmed'
+                        ? ' · Jogador permanece expulso'
+                        : ' · Punido apenas com amarelo'
+                      : live.varReview.decision === 'checking'
                       ? ' · Traçando linhas de impedimento...'
                       : live.varReview.decision === 'confirmed'
                       ? ' · Posição legal confirmada!'

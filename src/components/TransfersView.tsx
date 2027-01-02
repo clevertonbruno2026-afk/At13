@@ -8,6 +8,7 @@ import {
   getPositionColorClass,
   getPositionGroup,
 } from '../engine/attributes';
+import { getPlayerReleaseClause } from '../engine/season';
 import { ClubCrest } from './ClubCrest';
 import { PlayerFace } from './PlayerFace';
 import { ArrowUpDown, Search, Star, X } from 'lucide-react';
@@ -22,10 +23,11 @@ interface TransfersViewProps {
     weeklySalary: number,
     years: number,
     dealType?: 'compra' | 'emprestimo',
-    extras?: { buyOptionFee?: number; agentFee?: number }
+    extras?: { buyOptionFee?: number; agentFee?: number; sellOnPercent?: number }
   ) => void;
   initialOfferPlayer?: Player | null;
   onClearInitialOffer?: () => void;
+  onOpenClub?: (clubId: string) => void;
 }
 
 type SubTab = 'mercado' | 'venda' | 'livres' | 'expirando' | 'observacao' | 'historico';
@@ -38,6 +40,7 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
   onCompleteSigning,
   initialOfferPlayer,
   onClearInitialOffer,
+  onOpenClub,
 }) => {
   const userClub = state.clubs[state.manager.clubId];
   const currentWeeklyWages = Object.values(state.players)
@@ -64,11 +67,13 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
   const [offerYears, setOfferYears] = useState<number>(4);
   const [dealType, setDealType] = useState<'compra' | 'emprestimo'>('compra');
   const [includeBuyOption, setIncludeBuyOption] = useState<boolean>(true);
+  const [sellOnPercent, setSellOnPercent] = useState<number>(0);
 
   const openNegotiation = (p: Player) => {
     setOfferPlayer(p);
     setDealType('compra');
     setIncludeBuyOption(true);
+    setSellOnPercent(0);
     const isFree = p.clubId === 'free_agent';
     const feeStep = p.marketValue >= 10_000_000 ? 500_000 : p.marketValue >= 1_000_000 ? 100_000 : 25_000;
     setBidFee(isFree ? 0 : Math.round((p.marketValue * 1.05) / feeStep) * feeStep);
@@ -182,21 +187,27 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
       );
       return;
     }
+    const releaseClause = getPlayerReleaseClause(offerPlayer);
+    const clauseTriggered = dealType === 'compra' && releaseClause > 0 && bidFee >= releaseClause;
     const expiringDiscount = offerPlayer.contractUntil <= state.seasonYear ? 0.65 : 1;
+    const sellOnDiscount = dealType === 'compra' ? Math.max(0.84, 1 - sellOnPercent * 0.006) : 1;
     const baseRequired =
       dealType === 'emprestimo'
         ? offerPlayer.marketValue * 0.11
         : offerPlayer.marketValue *
           expiringDiscount *
+          sellOnDiscount *
           (offerPlayer.potential >= 89 && offerPlayer.age <= 22 ? 1.32 : 0.96);
 
-    if (bidFee >= baseRequired) {
+    if (clauseTriggered || bidFee >= baseRequired) {
       setBidStage('contract');
       setOfferYears(dealType === 'emprestimo' ? 1 : offerYears);
       setStageMessage(
-        dealType === 'emprestimo'
+        clauseTriggered
+          ? `Multa rescisória de ${formatMoney(releaseClause)} atingida! O ${sellingClub?.shortName || 'clube'} é obrigado a liberar. Acerte o contrato com ${offerPlayer.name}.`
+          : dealType === 'emprestimo'
           ? `${sellingClub?.shortName || 'O clube'} aceitou o empréstimo de 1 temporada por ${formatMoney(bidFee)}! Acerte o salário de ${offerPlayer.name}.`
-          : `${sellingClub?.shortName || 'O clube'} aceitou sua oferta de ${formatMoney(bidFee)}! Agora acerte o contrato com ${offerPlayer.name}.`
+          : `${sellingClub?.shortName || 'O clube'} aceitou sua oferta de ${formatMoney(bidFee)}${sellOnPercent > 0 ? ` + ${sellOnPercent}% futura venda` : ''}! Agora acerte o contrato com ${offerPlayer.name}.`
       );
     } else {
       const step = baseRequired >= 10_000_000 ? 100_000 : 25_000;
@@ -251,7 +262,11 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
       offerSalary,
       dealType === 'emprestimo' ? 1 : offerYears,
       isFree ? 'compra' : dealType,
-      { buyOptionFee, agentFee }
+      {
+        buyOptionFee,
+        agentFee,
+        sellOnPercent: dealType === 'compra' && !isFree && sellOnPercent > 0 ? sellOnPercent : undefined,
+      }
     );
     setBidStage('done');
     setStageMessage(
@@ -436,6 +451,9 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
                               name={p.name}
                               size={28}
                               primaryColor={c?.primaryColor}
+                              secondaryColor={c?.secondaryColor}
+                              age={p.age}
+                              nationality={p.nationality}
                             />
                             <div className="min-w-0">
                               <button
@@ -457,18 +475,40 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
                         </td>
                         <td className="py-2.5 px-2">
                           {c ? (
-                            <div className="flex items-center gap-2">
-                              <ClubCrest
-                                clubId={c.id}
-                                size={18}
-                                primaryColor={c.primaryColor}
-                                secondaryColor={c.secondaryColor}
-                                accentColor={c.accentColor}
-                                abbr={c.abbr}
-                                pattern={c.crestPattern}
-                              />
-                              <span className="text-slate-300">{c.shortName}</span>
-                            </div>
+                            onOpenClub ? (
+                              <button
+                                type="button"
+                                onClick={() => onOpenClub(c.id)}
+                                title={`Ver informações de ${c.name}`}
+                                className="flex items-center gap-2 group cursor-pointer text-left"
+                              >
+                                <ClubCrest
+                                  clubId={c.id}
+                                  size={18}
+                                  primaryColor={c.primaryColor}
+                                  secondaryColor={c.secondaryColor}
+                                  accentColor={c.accentColor}
+                                  abbr={c.abbr}
+                                  pattern={c.crestPattern}
+                                />
+                                <span className="text-slate-300 group-hover:text-emerald-300 group-hover:underline transition-colors">
+                                  {c.shortName}
+                                </span>
+                              </button>
+                            ) : (
+                              <div className="flex items-center gap-2">
+                                <ClubCrest
+                                  clubId={c.id}
+                                  size={18}
+                                  primaryColor={c.primaryColor}
+                                  secondaryColor={c.secondaryColor}
+                                  accentColor={c.accentColor}
+                                  abbr={c.abbr}
+                                  pattern={c.crestPattern}
+                                />
+                                <span className="text-slate-300">{c.shortName}</span>
+                              </div>
+                            )
                           ) : (
                             <span className="text-emerald-400">Sem Clube</span>
                           )}
@@ -566,21 +606,78 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
-                  {state.transfers.map((tr) => (
+                  {state.transfers.map((tr) => {
+                    const tp = state.players[tr.playerId];
+                    const tc = state.clubs[tr.toClubId];
+                    return (
                     <tr key={tr.id}>
                       <td className="py-2.5 pl-4 font-mono-num text-slate-400">{formatDatePt(tr.date)}</td>
-                      <td className="py-2.5 px-2 text-white font-medium">{tr.playerName}</td>
+                      <td className="py-2.5 px-2 text-white font-medium">
+                        <div className="flex items-center gap-2">
+                          <PlayerFace
+                            playerId={tr.playerId}
+                            name={tr.playerName}
+                            size={22}
+                            primaryColor={tc?.primaryColor}
+                            secondaryColor={tc?.secondaryColor}
+                            age={tp?.age}
+                            nationality={tp?.nationality}
+                          />
+                          <span>{tr.playerName}</span>
+                        </div>
+                      </td>
                       <td className="py-2.5 px-2 text-slate-300">
-                        {tr.fromClubId === 'free_agent' ? 'Sem Clube' : state.clubs[tr.fromClubId]?.shortName}
+                        {tr.fromClubId === 'free_agent' ? (
+                          'Sem Clube'
+                        ) : onOpenClub && state.clubs[tr.fromClubId] ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenClub(tr.fromClubId)}
+                            className="inline-flex items-center gap-1.5 hover:text-emerald-300 hover:underline cursor-pointer"
+                          >
+                            <ClubCrest
+                              clubId={tr.fromClubId}
+                              size={16}
+                              primaryColor={state.clubs[tr.fromClubId]?.primaryColor}
+                              secondaryColor={state.clubs[tr.fromClubId]?.secondaryColor}
+                              accentColor={state.clubs[tr.fromClubId]?.accentColor}
+                              abbr={state.clubs[tr.fromClubId]?.abbr}
+                              pattern={state.clubs[tr.fromClubId]?.crestPattern}
+                            />
+                            <span>{state.clubs[tr.fromClubId]?.shortName}</span>
+                          </button>
+                        ) : (
+                          state.clubs[tr.fromClubId]?.shortName
+                        )}
                       </td>
                       <td className="py-2.5 px-2 text-emerald-400">
-                        {state.clubs[tr.toClubId]?.shortName}
+                        {onOpenClub && state.clubs[tr.toClubId] ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenClub(tr.toClubId)}
+                            className="inline-flex items-center gap-1.5 hover:underline cursor-pointer"
+                          >
+                            <ClubCrest
+                              clubId={tr.toClubId}
+                              size={16}
+                              primaryColor={state.clubs[tr.toClubId]?.primaryColor}
+                              secondaryColor={state.clubs[tr.toClubId]?.secondaryColor}
+                              accentColor={state.clubs[tr.toClubId]?.accentColor}
+                              abbr={state.clubs[tr.toClubId]?.abbr}
+                              pattern={state.clubs[tr.toClubId]?.crestPattern}
+                            />
+                            <span>{state.clubs[tr.toClubId]?.shortName}</span>
+                          </button>
+                        ) : (
+                          state.clubs[tr.toClubId]?.shortName
+                        )}
                       </td>
                       <td className="py-2.5 pr-4 text-right font-mono-num text-white">
                         {tr.fee === 0 ? 'Livre' : formatMoney(tr.fee)}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             )}
@@ -598,17 +695,34 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
             className="w-full max-w-md bg-[#0e1625] border border-slate-700 rounded-lg p-6 space-y-5"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between">
-              <div>
-                <div className="text-xs text-slate-400">
-                  Negociação · {offerPlayer.clubId === 'free_agent' ? 'Agente Livre' : state.clubs[offerPlayer.clubId]?.name}
-                </div>
-                <h3 className="font-display text-2xl font-bold text-white mt-0.5">
-                  {offerPlayer.name}
-                </h3>
-                <div className="text-xs text-slate-400 mt-1">
-                  {offerPlayer.position} · {offerPlayer.age} anos · OVR {offerPlayer.overall} · Valor est.{' '}
-                  <span className="font-mono-num text-emerald-400">{formatMoney(offerPlayer.marketValue)}</span>
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <PlayerFace
+                  playerId={offerPlayer.id}
+                  name={offerPlayer.name}
+                  size={44}
+                  primaryColor={state.clubs[offerPlayer.clubId]?.primaryColor}
+                  secondaryColor={state.clubs[offerPlayer.clubId]?.secondaryColor}
+                  age={offerPlayer.age}
+                  nationality={offerPlayer.nationality}
+                />
+                <div className="min-w-0">
+                  <div className="text-xs text-slate-400 truncate">
+                    Negociação · {offerPlayer.clubId === 'free_agent' ? 'Agente Livre' : state.clubs[offerPlayer.clubId]?.name}
+                  </div>
+                  <h3 className="font-display text-2xl font-bold text-white mt-0.5 truncate">
+                    {offerPlayer.name}
+                  </h3>
+                  <div className="text-xs text-slate-400 mt-1">
+                    {offerPlayer.position} · {offerPlayer.age} anos · OVR {offerPlayer.overall} · Valor est.{' '}
+                    <span className="font-mono-num text-emerald-400">{formatMoney(offerPlayer.marketValue)}</span>
+                    {offerPlayer.clubId !== 'free_agent' && (
+                      <>
+                        {' '}· Multa{' '}
+                        <span className="font-mono-num text-amber-300">{formatMoney(getPlayerReleaseClause(offerPlayer))}</span>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
               <button
@@ -699,6 +813,33 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
                     </span>
                   </div>
                 </div>
+                {dealType === 'compra' && offerPlayer.clubId !== 'free_agent' && (
+                  <div>
+                    <div className="flex items-center justify-between text-xs text-slate-300 mb-1.5">
+                      <span>Cláusula de futura venda (% ao clube vendedor)</span>
+                      {sellOnPercent > 0 && (
+                        <span className="font-mono-num text-[11px] text-emerald-400">
+                          -{Math.round(sellOnPercent * 0.6)}% na pedida
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {[0, 10, 15, 20].map((pct) => (
+                        <button
+                          key={pct}
+                          onClick={() => setSellOnPercent(pct)}
+                          className={`py-1.5 text-xs font-mono-num rounded border cursor-pointer transition-colors ${
+                            sellOnPercent === pct
+                              ? 'bg-emerald-600/20 border-emerald-500 text-emerald-300'
+                              : 'bg-[#080d17] border-slate-800 text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {pct}%
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <button
                   onClick={handleSubmitClubBid}
                   className={`w-full py-2.5 text-white text-xs font-semibold rounded-md cursor-pointer ${

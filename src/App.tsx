@@ -84,6 +84,7 @@ import { NationalTeamsView } from './components/NationalTeamsView';
 import { JobMarketView } from './components/JobMarketView';
 import { PlayerModal } from './components/PlayerModal';
 import { PressConferenceModal, PressConferenceResult } from './components/PressConferenceModal';
+import { ClubModal } from './components/ClubModal';
 import { OnlineView } from './components/OnlineView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
@@ -102,6 +103,7 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [showSplash, setShowSplash] = useState(true);
   const [showPressConf, setShowPressConf] = useState(false);
+  const [selectedClubId, setSelectedClubId] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -674,7 +676,7 @@ export default function App() {
     weeklySalary: number,
     years: number,
     dealType: 'compra' | 'emprestimo' = 'compra',
-    extras?: { buyOptionFee?: number; agentFee?: number }
+    extras?: { buyOptionFee?: number; agentFee?: number; sellOnPercent?: number }
   ) => {
     let signedName = '';
     let errorMsg = '';
@@ -699,9 +701,19 @@ export default function App() {
       }
 
       const fromClubId = p.clubId;
+      let priorSellOnNote = '';
       if (fromClubId !== 'free_agent' && draft.clubs[fromClubId]) {
-        draft.clubs[fromClubId].transferBudget += fee;
-        draft.clubs[fromClubId].balance += fee;
+        const isPermanent = dealType === 'compra';
+        let sellerNet = fee;
+        if (isPermanent && p.sellOnPercent && p.sellOnClubId && p.sellOnClubId !== fromClubId && draft.clubs[p.sellOnClubId] && fee > 0) {
+          const cut = Math.round((fee * p.sellOnPercent) / 100);
+          sellerNet = Math.max(0, fee - cut);
+          draft.clubs[p.sellOnClubId].transferBudget += cut;
+          draft.clubs[p.sellOnClubId].balance += cut;
+          priorSellOnNote = ` (${p.sellOnPercent}% repassado ao ${draft.clubs[p.sellOnClubId].shortName})`;
+        }
+        draft.clubs[fromClubId].transferBudget += sellerNet;
+        draft.clubs[fromClubId].balance += sellerNet;
         const oldTac = draft.tactics[fromClubId];
         if (oldTac) {
           oldTac.startingXI = oldTac.startingXI.filter((id) => id !== playerId);
@@ -736,6 +748,15 @@ export default function App() {
       } else {
         p.contractUntil = draft.seasonYear + years;
         delete p.loan;
+        delete p.preContractClubId;
+        delete p.releaseClause;
+        if (fromClubId !== 'free_agent' && extras?.sellOnPercent && extras.sellOnPercent > 0) {
+          p.sellOnPercent = extras.sellOnPercent;
+          p.sellOnClubId = fromClubId;
+        } else {
+          delete p.sellOnPercent;
+          delete p.sellOnClubId;
+        }
       }
       p.transferListed = false;
       p.morale = 88;
@@ -774,7 +795,7 @@ export default function App() {
         subject: isLoan ? `Empréstimo concluído: ${p.name}` : `Contratação concluída: ${p.name}`,
         body: isLoan
           ? `${p.name} (${p.position}, ${p.age} anos) chegou por empréstimo até a temporada ${draft.seasonYear + 1} (origem: ${draft.clubs[fromClubId]?.shortName || fromClubId})${fee > 0 ? `, com taxa de ${formatMoney(fee)}` : ''}. O atleta já está integrado ao elenco principal.`
-          : `${p.name} (${p.position}, ${p.age} anos) assinou contrato por ${years === 1 ? '1 temporada' : `${years} anos`}${fee > 0 ? ` por ${formatMoney(fee)}` : ' em transferência gratuita'}. O atleta já está integrado ao elenco principal.`,
+          : `${p.name} (${p.position}, ${p.age} anos) assinou contrato por ${years === 1 ? '1 temporada' : `${years} anos`}${fee > 0 ? ` por ${formatMoney(fee)}` : ' em transferência gratuita'}${extras?.sellOnPercent ? ` (+${extras.sellOnPercent}% de futura venda para o ${draft.clubs[fromClubId]?.shortName || fromClubId})` : ''}${priorSellOnNote}. O atleta já está integrado ao elenco principal.`,
         category: 'transferencia',
         read: false,
       });
@@ -832,17 +853,36 @@ export default function App() {
           }
         });
 
-        userClub.transferBudget += amount;
-        userClub.balance += amount;
+        let sellOnCut = 0;
+        let sellOnRecipientName = '';
+        if (p.sellOnPercent && p.sellOnClubId && p.sellOnClubId !== userClub.id && draft.clubs[p.sellOnClubId]) {
+          sellOnCut = Math.round((amount * p.sellOnPercent) / 100);
+          const recipient = draft.clubs[p.sellOnClubId];
+          recipient.transferBudget += sellOnCut;
+          recipient.balance += sellOnCut;
+          sellOnRecipientName = recipient.shortName;
+        }
+        const netAmount = Math.max(0, amount - sellOnCut);
+        userClub.transferBudget += netAmount;
+        userClub.balance += netAmount;
         if (draft.finances.length > 0) {
-          draft.finances[draft.finances.length - 1].transfers += amount;
-          draft.finances[draft.finances.length - 1].income += amount;
+          draft.finances[draft.finances.length - 1].transfers += netAmount;
+          draft.finances[draft.finances.length - 1].income += netAmount;
         }
         buyer.transferBudget -= amount;
         buyer.balance -= amount;
         p.clubId = buyer.id;
         p.transferListed = false;
         p.playingTimePromise = undefined;
+        delete p.preContractClubId;
+        delete p.releaseClause;
+        if (msg.action.sellOnPercent && msg.action.sellOnPercent > 0) {
+          p.sellOnPercent = msg.action.sellOnPercent;
+          p.sellOnClubId = userClub.id;
+        } else {
+          delete p.sellOnPercent;
+          delete p.sellOnClubId;
+        }
         draft.shortlist = draft.shortlist.filter((id) => id !== playerId);
         if (draft.medicalTreatedIds) {
           draft.medicalTreatedIds = draft.medicalTreatedIds.filter((id) => id !== playerId);
@@ -874,11 +914,68 @@ export default function App() {
           toClubId: buyer.id,
           fee: amount,
         });
-        toastMsg = `${p.name} vendido ao ${buyer.shortName} por ${formatMoney(amount)}.`;
+        toastMsg = `${p.name} vendido ao ${buyer.shortName} por ${formatMoney(amount)}${sellOnCut > 0 ? ` (líquido ${formatMoney(netAmount)}; ${formatMoney(sellOnCut)} ao ${sellOnRecipientName})` : ''}${msg.action.sellOnPercent ? ` + ${msg.action.sellOnPercent}% futura venda` : ''}.`;
       } else {
         msg.action.status = 'rejected';
-        toastMsg = 'Proposta de transferência recusada.';
+        if (p && userClub && buyer && buyer.reputation >= userClub.reputation + 8 && p.clubId === userClub.id) {
+          p.morale = Math.max(25, p.morale - 12);
+          draft.inbox.unshift({
+            id: `msg_unhappy_${p.id}_${Date.now()}`,
+            date: draft.currentDate,
+            from: p.name,
+            role: 'Empresário / Atleta',
+            subject: `Insatisfação: ${p.name} queria sair para o ${buyer.shortName}`,
+            body: `Após a recusa da proposta de ${formatMoney(amount)} do ${buyer.name}, ${p.name} demonstrou forte insatisfação com a diretoria. O atleta acredita que a transferência seria um grande salto na carreira e teve queda de moral (-12%).`,
+            category: 'contrato',
+            read: false,
+          });
+          toastMsg = `Proposta recusada. ${p.name} ficou insatisfeito por perder a chance de ir ao ${buyer.shortName}.`;
+        } else {
+          toastMsg = 'Proposta de transferência recusada.';
+        }
       }
+    });
+    if (toastMsg) showToast(toastMsg);
+  };
+
+  const handleSignPreContract = (playerId: string) => {
+    let toastMsg = '';
+    commitState((draft) => {
+      const p = draft.players[playerId];
+      const userClub = draft.clubs[draft.manager.clubId];
+      if (!p || !userClub) return;
+      if (p.clubId === userClub.id || p.clubId === 'free_agent') return;
+      if (p.loan) {
+        toastMsg = `${p.name} está emprestado e não pode assinar pré-contrato agora.`;
+        return;
+      }
+      if (p.contractUntil > draft.seasonYear) {
+        toastMsg = `${p.name} ainda tem contrato até ${p.contractUntil} e não está liberado para pré-contrato.`;
+        return;
+      }
+      if (p.preContractClubId) {
+        toastMsg = `${p.name} já possui pré-contrato assinado com ${draft.clubs[p.preContractClubId]?.shortName || p.preContractClubId}.`;
+        return;
+      }
+      const oldClubName = draft.clubs[p.clubId]?.shortName || p.clubId;
+      p.preContractClubId = userClub.id;
+      draft.inbox.unshift({
+        id: `msg_pre_${p.id}_${Date.now()}`,
+        date: draft.currentDate,
+        from: 'Diretoria de Futebol',
+        role: 'Pré-Contratos (Bosman)',
+        subject: `Pré-contrato assinado: ${p.name}`,
+        body: `${p.name} (${p.position}, ${p.age} anos), atualmente no ${oldClubName}, assinou pré-contrato gratuito com o ${userClub.shortName}. O atleta chegará sem custos de transferência na virada da temporada.`,
+        category: 'contrato',
+        read: false,
+      });
+      logTimelineEvent(
+        draft,
+        'mercado',
+        `Pré-contrato (Bosman): ${p.name}`,
+        `Chegará de graça do ${oldClubName} ao fim da temporada.`
+      );
+      toastMsg = `Pré-contrato gratuito assinado com ${p.name}! Chegada na virada da temporada.`;
     });
     if (toastMsg) showToast(toastMsg);
   };
@@ -1149,6 +1246,12 @@ export default function App() {
         manager={gameState.manager}
         activeTab={activeTab}
         unreadCount={unreadCount}
+        pendingBidsCount={
+          gameState.inbox.filter(
+            (m) => m.action?.type === 'incoming_bid' && m.action.status === 'pending'
+          ).length
+        }
+        shortlistCount={gameState.shortlist.length}
         isUnemployed={isUnemployed}
         onSelectTab={(tab) => {
           sound.playClick();
@@ -1209,6 +1312,7 @@ export default function App() {
               muted={muted}
               isUnemployed={isUnemployed}
               tickerItems={tickerItems}
+              state={gameState}
               onToggleMute={() => setMuted(!muted)}
               onAdvanceDay={handleAdvanceDay}
               onAdvanceToEvent={handleAdvanceToEvent}
@@ -1219,6 +1323,8 @@ export default function App() {
                 else if (tag === 'MERCADO') setActiveTab('transferencias');
                 else setActiveTab('inicio');
               }}
+              onSelectSearchPlayer={(p) => setSelectedPlayer(p)}
+              onSelectSearchClub={(c) => setSelectedClubId(c.id)}
             />
           );
         })()}
@@ -1239,6 +1345,37 @@ export default function App() {
                   if (m) m.read = true;
                 })
               }
+              onToggleRead={(id) =>
+                commitState((draft) => {
+                  const m = draft.inbox.find((x) => x.id === id);
+                  if (m) m.read = !m.read;
+                })
+              }
+              onToggleStar={(id) =>
+                commitState((draft) => {
+                  const m = draft.inbox.find((x) => x.id === id);
+                  if (m) m.important = !m.important;
+                })
+              }
+              onDeleteMessage={(id) =>
+                commitState((draft) => {
+                  const target = draft.inbox.find((x) => x.id === id);
+                  if (!target || target.action?.status === 'pending') return;
+                  draft.inbox = draft.inbox.filter((x) => x.id !== id);
+                })
+              }
+              onClearRead={() =>
+                commitState((draft) => {
+                  const before = draft.inbox.length;
+                  draft.inbox = draft.inbox.filter(
+                    (m) => !m.read || m.important || m.action?.status === 'pending'
+                  );
+                  const removed = before - draft.inbox.length;
+                  if (removed > 0) {
+                    showToast(`${removed} mensagem(ns) lida(s) removida(s) da Caixa de Entrada.`);
+                  }
+                })
+              }
               onMarkAllRead={() =>
                 commitState((draft) => {
                   draft.inbox.forEach((m) => {
@@ -1255,6 +1392,7 @@ export default function App() {
                 const p = gameState.players[pid];
                 if (p) setSelectedPlayer(p);
               }}
+              onOpenClub={(cid) => setSelectedClubId(cid)}
               onUpdateSubscriptions={(next) => {
                 commitState((draft) => {
                   draft.newsSubscriptions = next;
@@ -1376,6 +1514,7 @@ export default function App() {
               onCompleteSigning={handleCompleteSigning}
               initialOfferPlayer={offerPlayer}
               onClearInitialOffer={() => setOfferPlayer(null)}
+              onOpenClub={(cid) => setSelectedClubId(cid)}
             />
           )}
 
@@ -1542,7 +1681,30 @@ export default function App() {
           )}
 
           {activeTab === 'competicoes' && (
-            <CompetitionsView state={gameState} onStartNextSeason={handleStartNextSeason} />
+            <CompetitionsView
+              state={gameState}
+              onStartNextSeason={handleStartNextSeason}
+              onOpenClub={(cid) => setSelectedClubId(cid)}
+              onSelectPlayer={(p) => setSelectedPlayer(p)}
+              onToggleFollowCompetition={(compId) => {
+                let following = false;
+                commitState((draft) => {
+                  const subs = ensureNewsSubscriptions(draft);
+                  if (subs.competitions.includes(compId)) {
+                    subs.competitions = subs.competitions.filter((id) => id !== compId);
+                    following = false;
+                  } else {
+                    subs.competitions.push(compId);
+                    following = true;
+                  }
+                });
+                showToast(
+                  following
+                    ? 'Você agora recebe notícias e resultados desta competição.'
+                    : 'Assinatura desta competição removida.'
+                );
+              }}
+            />
           )}
 
           {activeTab === 'historico' && (
@@ -1874,6 +2036,17 @@ export default function App() {
               ? gameState.clubs[liveSelectedPlayer.loan.fromClubId]?.shortName
               : undefined
           }
+          sellOnClubName={
+            liveSelectedPlayer.sellOnClubId
+              ? gameState.clubs[liveSelectedPlayer.sellOnClubId]?.shortName
+              : undefined
+          }
+          preContractClubName={
+            liveSelectedPlayer.preContractClubId
+              ? gameState.clubs[liveSelectedPlayer.preContractClubId]?.shortName
+              : undefined
+          }
+          onSignPreContract={handleSignPreContract}
           onSetFocus={handleSetPlayerFocus}
           onRelease={handleReleasePlayer}
           onToggleShortlist={handleToggleShortlist}
@@ -1892,6 +2065,32 @@ export default function App() {
           club={userClub}
           onComplete={handleCompletePressConference}
           onClose={() => setShowPressConf(false)}
+        />
+      )}
+
+      {/* Club Profile Modal (from Global Search) */}
+      {selectedClubId && gameState.clubs[selectedClubId] && (
+        <ClubModal
+          club={gameState.clubs[selectedClubId]}
+          state={gameState}
+          isFollowed={Boolean(gameState.newsSubscriptions?.clubs.includes(selectedClubId))}
+          onToggleFollow={(cid) => {
+            let following = false;
+            commitState((draft) => {
+              const subs = ensureNewsSubscriptions(draft);
+              if (subs.clubs.includes(cid)) {
+                subs.clubs = subs.clubs.filter((id) => id !== cid);
+                following = false;
+              } else {
+                subs.clubs.push(cid);
+                following = true;
+              }
+            });
+            showToast(following ? 'Você agora segue as notícias deste clube.' : 'Assinatura do clube removida.');
+          }}
+          onSelectPlayer={(p) => setSelectedPlayer(p)}
+          onOpenClub={(cid) => setSelectedClubId(cid)}
+          onClose={() => setSelectedClubId(null)}
         />
       )}
 

@@ -4,6 +4,7 @@ import { LEAGUES } from '../data/clubs';
 import { calculateStandings, getNextUserFixture } from '../engine/season';
 import { getOverallColorClass, getPositionColorClass } from '../engine/attributes';
 import { ClubCrest } from './ClubCrest';
+import { PlayerFace } from './PlayerFace';
 import { BarChart3, Crosshair, Shield, TrendingUp, Users } from 'lucide-react';
 
 interface DataHubViewProps {
@@ -565,8 +566,19 @@ export const DataHubView: React.FC<DataHubViewProps> = ({ state, onSelectPlayer 
                     onClick={() => onSelectPlayer?.(p.id)}
                     className="w-full text-left space-y-1.5 hover:bg-[#152238]/60 p-2 rounded transition-colors cursor-pointer"
                   >
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-white truncate">{p.name}</span>
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className="flex items-center gap-2 min-w-0">
+                        <PlayerFace
+                          playerId={p.id}
+                          name={p.name}
+                          size={22}
+                          primaryColor={userClub.primaryColor}
+                          secondaryColor={userClub.secondaryColor}
+                          age={p.age}
+                          nationality={p.nationality}
+                        />
+                        <span className="font-medium text-white truncate">{p.name}</span>
+                      </span>
                       <span className="font-mono-num text-[11px] shrink-0">
                         <strong className="text-emerald-400">{p.stats.goals} G</strong>
                         <span className="text-slate-500"> · </span>
@@ -632,6 +644,15 @@ export const DataHubView: React.FC<DataHubViewProps> = ({ state, onSelectPlayer 
                   className="w-full flex items-center justify-between px-3 py-2 rounded bg-[#0b1220] hover:bg-[#152238] border border-slate-800 text-xs cursor-pointer"
                 >
                   <div className="flex items-center gap-2 min-w-0">
+                    <PlayerFace
+                      playerId={p.id}
+                      name={p.name}
+                      size={22}
+                      primaryColor={userClub.primaryColor}
+                      secondaryColor={userClub.secondaryColor}
+                      age={p.age}
+                      nationality={p.nationality}
+                    />
                     <span className={`font-mono-num text-[11px] font-bold ${getPositionColorClass(p.position)}`}>
                       {p.position}
                     </span>

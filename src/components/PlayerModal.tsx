@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Club, IndividualFocus, Player } from '../types/fm';
 import {
   formatMoney,
@@ -12,7 +12,9 @@ import {
 } from '../engine/attributes';
 import { ClubCrest } from './ClubCrest';
 import { PlayerFace } from './PlayerFace';
-import { Bell, Star, X } from 'lucide-react';
+import { exportPlayerFacePng, hasRealFace } from '../engine/faceRegistry';
+import { getPlayerReleaseClause } from '../engine/season';
+import { Bell, Download, Star, X } from 'lucide-react';
 
 interface PlayerModalProps {
   player: Player;
@@ -34,7 +36,10 @@ interface PlayerModalProps {
   onRegisterPlayer?: (playerId: string) => void;
   onLoanOutPlayer?: (playerId: string) => void;
   onExerciseBuyOption?: (playerId: string) => void;
+  onSignPreContract?: (playerId: string) => void;
   parentClubName?: string;
+  sellOnClubName?: string;
+  preContractClubName?: string;
   isFollowed?: boolean;
   onToggleFollow?: (playerId: string) => void;
 }
@@ -70,7 +75,10 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
   onRegisterPlayer,
   onLoanOutPlayer,
   onExerciseBuyOption,
+  onSignPreContract,
   parentClubName,
+  sellOnClubName,
+  preContractClubName,
   isFollowed,
   onToggleFollow,
 }) => {
@@ -79,6 +87,7 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
   const [showRenew, setShowRenew] = useState(false);
   const [renewYears, setRenewYears] = useState(3);
   const [renewSalary, setRenewSalary] = useState(Math.round((player.salary * 1.12) / 500) * 500);
+  const faceSvgRef = useRef<SVGSVGElement | null>(null);
 
   useEffect(() => {
     setFeedback(null);
@@ -166,12 +175,31 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
         {/* Header */}
         <div className="px-6 py-5 border-b border-slate-800 flex items-start justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
-            <PlayerFace
-              playerId={player.id}
-              name={player.name}
-              size={60}
-              primaryColor={club?.primaryColor}
-            />
+            <div className="relative group shrink-0">
+              <PlayerFace
+                playerId={player.id}
+                name={player.name}
+                size={64}
+                primaryColor={club?.primaryColor}
+                secondaryColor={club?.secondaryColor}
+                age={player.age}
+                nationality={player.nationality}
+                showSourceDot
+                svgRef={faceSvgRef}
+              />
+              {hasRealFace(player.id) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    exportPlayerFacePng(player).catch(() => {});
+                  }}
+                  title="Foto real verificada · Baixar PNG 250×250"
+                  className="opacity-0 group-hover:opacity-100 transition-opacity absolute -bottom-1 -left-1 w-5 h-5 rounded-full bg-[#080d17] border border-slate-600 text-slate-200 hover:text-emerald-300 flex items-center justify-center cursor-pointer"
+                >
+                  <Download className="w-2.5 h-2.5" />
+                </button>
+              )}
+            </div>
             {club ? (
               <ClubCrest
                 clubId={club.id}
@@ -246,6 +274,22 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
                     </span>
                   </>
                 )}
+                {player.sellOnPercent && player.sellOnPercent > 0 && (
+                  <>
+                    <span>·</span>
+                    <span className="text-amber-300">
+                      {player.sellOnPercent}% futura venda ({sellOnClubName || player.sellOnClubId})
+                    </span>
+                  </>
+                )}
+                {player.preContractClubId && (
+                  <>
+                    <span>·</span>
+                    <span className="text-emerald-300 font-semibold">
+                      Pré-contrato com {preContractClubName || player.preContractClubId}
+                    </span>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -292,6 +336,11 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
             <div className="font-mono-num text-sm font-semibold text-slate-100 mt-0.5">
               Jun/{player.contractUntil}
             </div>
+            {player.clubId !== 'free_agent' && (
+              <div className="font-mono-num text-[10px] text-slate-400 mt-0.5">
+                Multa: {formatMoney(getPlayerReleaseClause(player))}
+              </div>
+            )}
           </div>
           <div className="px-5 py-3 border-r border-slate-800/70">
             <div className="text-slate-400">Cond. / Ritmo / Moral</div>
@@ -806,14 +855,32 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
                   {isShortlisted ? 'Remover da Observação' : 'Observar Jogador'}
                 </button>
               )}
-              {onOpenOffer && (
-                <button
-                  onClick={() => onOpenOffer(player)}
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-md transition-colors cursor-pointer"
-                >
-                  Fazer Proposta
-                </button>
-              )}
+              <div className="flex items-center gap-2">
+                {onSignPreContract &&
+                  seasonYear !== undefined &&
+                  player.clubId !== 'free_agent' &&
+                  player.contractUntil <= seasonYear &&
+                  !player.preContractClubId &&
+                  !player.loan && (
+                    <button
+                      onClick={() => {
+                        onSignPreContract(player.id);
+                        setFeedback('Pré-contrato gratuito encaminhado!');
+                      }}
+                      className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold rounded-md transition-colors cursor-pointer"
+                    >
+                      Pré-Contrato Grátis
+                    </button>
+                  )}
+                {onOpenOffer && (
+                  <button
+                    onClick={() => onOpenOffer(player)}
+                    className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-md transition-colors cursor-pointer"
+                  >
+                    Fazer Proposta
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>

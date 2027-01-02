@@ -23,6 +23,7 @@ import {
 } from '../engine/attributes';
 import { CountryFlag } from './CountryFlag';
 import { ClubCrest } from './ClubCrest';
+import { PlayerFace } from './PlayerFace';
 import {
   Award,
   Calendar,
@@ -401,6 +402,15 @@ export const NationalTeamsView: React.FC<NationalTeamsViewProps> = ({
                               onClick={() => onSelectPlayer(p)}
                               className="flex items-center gap-3 min-w-0 cursor-pointer flex-1"
                             >
+                              <PlayerFace
+                                playerId={p.id}
+                                name={p.name}
+                                size={26}
+                                primaryColor={c?.primaryColor || userNation.primaryColor}
+                                secondaryColor={c?.secondaryColor || userNation.secondaryColor}
+                                age={p.age}
+                                nationality={p.nationality}
+                              />
                               <span
                                 className={`font-mono-num text-[11px] font-bold w-8 ${getPositionColorClass(
                                   p.position

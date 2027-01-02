@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { IndividualFocus, Player, PositionGroup, SaveState, TrainingConfig, TrainingFocus, TrainingIntensity } from '../types/fm';
 import { formatMoney, getOverallColorClass, getPositionColorClass, getPositionGroup } from '../engine/attributes';
+import { PlayerFace } from './PlayerFace';
 
 interface TrainingViewProps {
   state: SaveState;
@@ -154,9 +155,18 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                     <div key={p.id} className="flex items-center justify-between text-xs">
                       <button
                         onClick={() => onSelectPlayer(p)}
-                        className="text-slate-100 hover:text-emerald-300 font-medium cursor-pointer"
+                        className="inline-flex items-center gap-2 text-slate-100 hover:text-emerald-300 font-medium cursor-pointer"
                       >
-                        {p.name}{' '}
+                        <PlayerFace
+                          playerId={p.id}
+                          name={p.name}
+                          size={20}
+                          primaryColor={state.clubs[p.clubId]?.primaryColor}
+                          secondaryColor={state.clubs[p.clubId]?.secondaryColor}
+                          age={p.age}
+                          nationality={p.nationality}
+                        />
+                        <span>{p.name}</span>
                         <span className="text-[11px] text-slate-400">
                           · {p.injuryName || 'Lesão muscular'}
                         </span>
@@ -268,15 +278,26 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                       {p.position}
                     </td>
                     <td className="py-2.5 px-2">
-                      <button
-                        onClick={() => onSelectPlayer(p)}
-                        className="text-slate-100 hover:text-emerald-300 font-medium cursor-pointer"
-                      >
-                        {p.name}
-                      </button>
-                      {p.injuryDays > 0 && (
-                        <span className="text-[11px] text-rose-400 ml-2">DM ({p.injuryDays}d)</span>
-                      )}
+                      <div className="flex items-center gap-2">
+                        <PlayerFace
+                          playerId={p.id}
+                          name={p.name}
+                          size={24}
+                          primaryColor={state.clubs[p.clubId]?.primaryColor}
+                          secondaryColor={state.clubs[p.clubId]?.secondaryColor}
+                          age={p.age}
+                          nationality={p.nationality}
+                        />
+                        <button
+                          onClick={() => onSelectPlayer(p)}
+                          className="text-slate-100 hover:text-emerald-300 font-medium cursor-pointer"
+                        >
+                          {p.name}
+                        </button>
+                        {p.injuryDays > 0 && (
+                          <span className="text-[11px] text-rose-400">DM ({p.injuryDays}d)</span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-2.5 px-2 text-right font-mono-num text-slate-300">{p.age}</td>
                     <td className={`py-2.5 px-2 text-right font-mono-num font-bold ${getOverallColorClass(p.overall)}`}>
@@ -355,15 +376,26 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                       className="bg-[#0b1220] border border-rose-500/30 rounded-md p-3.5 space-y-2.5"
                     >
                       <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <button
-                            onClick={() => onSelectPlayer(p)}
-                            className="text-sm font-bold text-white hover:text-emerald-300 cursor-pointer"
-                          >
-                            {p.name}
-                          </button>
-                          <div className="text-[11px] text-rose-300">
-                            {p.injuryName || 'Lesão muscular'} · {p.injuryDays} dia(s) restante(s)
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <PlayerFace
+                            playerId={p.id}
+                            name={p.name}
+                            size={34}
+                            primaryColor={state.clubs[p.clubId]?.primaryColor}
+                            secondaryColor={state.clubs[p.clubId]?.secondaryColor}
+                            age={p.age}
+                            nationality={p.nationality}
+                          />
+                          <div className="min-w-0">
+                            <button
+                              onClick={() => onSelectPlayer(p)}
+                              className="text-sm font-bold text-white hover:text-emerald-300 cursor-pointer truncate block"
+                            >
+                              {p.name}
+                            </button>
+                            <div className="text-[11px] text-rose-300">
+                              {p.injuryName || 'Lesão muscular'} · {p.injuryDays} dia(s) restante(s)
+                            </div>
                           </div>
                         </div>
                         <span className={`font-mono-num text-xs font-bold ${getPositionColorClass(p.position)}`}>

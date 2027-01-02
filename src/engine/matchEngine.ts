@@ -11,12 +11,14 @@ import {
   PitchDot,
   Player,
   PressingIntensity,
+  RefereeProfile,
   SaveState,
   Tempo,
 } from '../types/fm';
 import { clamp, FORMATIONS } from './attributes';
 import { checkAndAdvanceCupRounds, getTeamStrength, pickBestLineup } from './season';
 import { evaluateUserBoardConfidence } from './jobMarket';
+import { getStaffBonuses } from './staff';
 
 const MENTALITY_MOD: Record<Mentality, number> = {
   muito_defensiva: -0.28,
@@ -126,6 +128,43 @@ export function createLiveMatch(fixture: Fixture, state: SaveState): LiveMatchSt
     'Chuva Forte',
   ];
   const weather = weatherPool[Math.floor(Math.random() * weatherPool.length)];
+  const isBrazilComp =
+    fixture.competition === 'brasileirao' ||
+    fixture.competition === 'serie_b' ||
+    fixture.competition === 'serie_c' ||
+    fixture.competition === 'serie_d' ||
+    fixture.competition === 'copa_brasil' ||
+    fixture.competition === 'supercopa_brasil' ||
+    fixture.competition.startsWith('est_');
+  const brRefs = [
+    'Anderson Daronco', 'Raphael Claus', 'Wilton Pereira Sampaio', 'Bráulio da Silva Machado',
+    'Flávio Rodrigues de Souza', 'Ramon Abatti Abel', 'Rafael Rodrigo Klein', 'Marcelo de Lima Henrique',
+    'Sávio Pereira Sampaio', 'Felipe Fernandes de Lima',
+  ];
+  const intlRefs = [
+    'Szymon Marciniak', 'Daniele Orsato', 'Anthony Taylor', 'Michael Oliver',
+    'Clément Turpin', 'Jesús Gil Manzano', 'Facundo Tello', 'Darío Herrera',
+    'Wilmar Roldán', 'Esteban Ostojich',
+  ];
+  const refPool = isBrazilComp ? brRefs : intlRefs;
+  const refRoll = Math.random();
+  const referee: RefereeProfile = {
+    name: refPool[Math.floor(Math.random() * refPool.length)],
+    label: refRoll < 0.3 ? 'Rigoroso' : refRoll < 0.72 ? 'Equilibrado' : 'Permissivo',
+    strictness: refRoll < 0.3 ? 1.18 + Math.random() * 0.14 : refRoll < 0.72 ? 0.94 + Math.random() * 0.12 : 0.78 + Math.random() * 0.12,
+    penTendency: refRoll < 0.3 ? 1.08 + Math.random() * 0.14 : refRoll < 0.72 ? 0.94 + Math.random() * 0.12 : 0.84 + Math.random() * 0.1,
+  };
+  const homeCapPlayer = homeTac?.captainId ? state.players[homeTac.captainId] : undefined;
+  const awayCapPlayer = awayTac?.captainId ? state.players[awayTac.captainId] : undefined;
+  const homeCaptainLeadership = homeCapPlayer?.attributes.leadership ?? 11;
+  const awayCaptainLeadership = awayCapPlayer?.attributes.leadership ?? 11;
+  const isInternationalTrip =
+    fixture.competition === 'libertadores' ||
+    fixture.competition === 'sulamericana' ||
+    fixture.competition === 'champions_league' ||
+    fixture.competition === 'europa_league' ||
+    fixture.competition === 'conference_league' ||
+    fixture.competition === 'copa_mundial';
 
   return {
     fixtureId: fixture.id,
@@ -178,9 +217,15 @@ export function createLiveMatch(fixture: Fixture, state: SaveState): LiveMatchSt
     cornerFlash: null,
     varReview: null,
     pendingVarGoal: null,
+    pendingVarPenalty: null,
+    pendingVarRed: null,
     pendingPenalty: null,
     pendingFreeKick: null,
     pendingInjury: null,
+    referee,
+    homeCaptainLeadership,
+    awayCaptainLeadership,
+    isInternationalTrip,
     injuriesLog: [],
     penaltyShootout: null,
     dots,
@@ -188,7 +233,7 @@ export function createLiveMatch(fixture: Fixture, state: SaveState): LiveMatchSt
       {
         minute: 0,
         type: 'kickoff',
-        text: `Tudo pronto no ${homeClub?.stadium || 'estádio'} (${attendance.toLocaleString('pt-BR')} torcedores · ${weather})! ${
+        text: `Tudo pronto no ${homeClub?.stadium || 'estádio'} (${attendance.toLocaleString('pt-BR')} torcedores · ${weather} · Árbitro: ${referee.name} [${referee.label}])! ${
           isDerby ? 'DIA DE CLÁSSICO! ' : ''
         }${homeClub?.shortName} e ${awayClub?.shortName} entram em campo.`,
       },
@@ -712,11 +757,12 @@ function computePenaltyOutcome(
 ): 'scored' | 'saved' | 'missed' {
   const takerSkill = getPenaltySkill(taker);
   const gkSkill = getGkPenaltySkill(gk);
-  const fatiguePenalty = condition < 65 ? 0.05 : condition < 75 ? 0.025 : 0;
-  const goalProb = clamp((0.72 + (takerSkill - gkSkill) * 0.22 - fatiguePenalty) * 100, 54, 89) / 100;
+  const fatiguePenalty = condition < 65 ? 0.04 : condition < 75 ? 0.02 : 0;
+  // Real-world conversion rate ~76-79% scored (~16-17% saved, ~6% missed)
+  const goalProb = clamp((0.82 + (takerSkill - gkSkill) * 0.22 - fatiguePenalty) * 100, 60, 92) / 100;
   const r = Math.random();
   if (r < goalProb) return 'scored';
-  return r < goalProb + (1 - goalProb) * 0.7 ? 'saved' : 'missed';
+  return r < goalProb + (1 - goalProb) * 0.73 ? 'saved' : 'missed';
 }
 
 export function positionForPenalty(
@@ -1431,7 +1477,7 @@ function executeCornerSequence(
   };
 
   const roll = Math.random();
-  const goalThresh = 0.095 + deliveryBonus * 0.03 + headBonus * 0.03;
+  const goalThresh = 0.038 + deliveryBonus * 0.015 + headBonus * 0.015;
 
   if (roll < goalThresh) {
     // Goal from corner kick (header or rare Olympic goal!)
@@ -1485,7 +1531,7 @@ function executeCornerSequence(
     return { scored: attTeam, outcome: 'goal' };
   }
 
-  if (roll < goalThresh + 0.038) {
+  if (roll < goalThresh + 0.0045) {
     // Own goal deflection from chaotic corner kick!
     const netX = attTeam === 'home' ? 102.2 : -2.2;
     setBallAction(live, cornerKickAction, [
@@ -2032,6 +2078,93 @@ export function tickLiveMatch(
           return { scored: null, finished: false, halfTime: false, varEvent: 'cancelled' };
         }
       }
+      const pendingPen = live.pendingVarPenalty;
+      if (pendingPen) {
+        const clubName =
+          state.clubs[pendingPen.team === 'home' ? live.homeClubId : live.awayClubId]?.shortName || 'clube';
+        if (pendingPen.isValid) {
+          live.varReview.decision = 'confirmed';
+          live.varReview.timer = 2;
+          live.events.unshift({
+            minute: pendingPen.minDisplay,
+            addedTime: pendingPen.added,
+            type: 'var_confirm',
+            teamId: pendingPen.team === 'home' ? live.homeClubId : live.awayClubId,
+            playerName: pendingPen.foulerName,
+            text: `PÊNALTI CONFIRMADO PELO VAR! A falta dentro da área para o ${clubName} está mantida.`,
+            isHighlight: true,
+          });
+          live.pendingVarPenalty = null;
+          return { scored: null, finished: false, halfTime: false, varEvent: 'confirmed' };
+        } else {
+          live.varReview.decision = 'cancelled';
+          live.varReview.timer = 2;
+          live.pendingPenalty = null;
+          live.ballAction = null;
+          live.ballActionLabel = null;
+          live.events.unshift({
+            minute: pendingPen.minDisplay,
+            addedTime: pendingPen.added,
+            type: 'var_cancel',
+            teamId: pendingPen.team === 'home' ? live.homeClubId : live.awayClubId,
+            playerName: pendingPen.foulerName,
+            text: `PÊNALTI ANULADO PELO VAR! Árbitro reviu o lance no monitor e cancelou a marcação para o ${clubName}.`,
+            isHighlight: true,
+          });
+          live.pendingVarPenalty = null;
+          return { scored: null, finished: false, halfTime: false, varEvent: 'cancelled' };
+        }
+      }
+      const pendingRed = live.pendingVarRed;
+      if (pendingRed) {
+        const foulerDot = live.dots.find((d) => d.playerId === pendingRed.foulerId);
+        const clubName =
+          state.clubs[pendingRed.team === 'home' ? live.homeClubId : live.awayClubId]?.shortName || 'clube';
+        if (pendingRed.confirmRed) {
+          live.varReview.decision = 'confirmed';
+          live.varReview.timer = 2;
+          if (foulerDot) {
+            foulerDot.red = true;
+            if (pendingRed.team === 'home') {
+              live.stats.homeReds += 1;
+              live.homeMomentum = clamp(live.homeMomentum - 14, -50, 50);
+            } else {
+              live.stats.awayReds += 1;
+              live.homeMomentum = clamp(live.homeMomentum + 14, -50, 50);
+            }
+          }
+          live.events.unshift({
+            minute: pendingRed.minDisplay,
+            addedTime: pendingRed.added,
+            type: 'var_confirm',
+            teamId: pendingRed.team === 'home' ? live.homeClubId : live.awayClubId,
+            playerName: pendingRed.foulerName,
+            text: `VERMELHO MANTIDO PELO VAR! ${pendingRed.foulerName} (${clubName}) segue expulso após revisão.`,
+            isHighlight: true,
+          });
+          live.pendingVarRed = null;
+          return { scored: null, finished: false, halfTime: false, varEvent: 'confirmed' };
+        } else {
+          live.varReview.decision = 'cancelled';
+          live.varReview.timer = 2;
+          if (foulerDot && !foulerDot.yellow) {
+            foulerDot.yellow = true;
+            if (pendingRed.team === 'home') live.stats.homeYellows += 1;
+            else live.stats.awayYellows += 1;
+          }
+          live.events.unshift({
+            minute: pendingRed.minDisplay,
+            addedTime: pendingRed.added,
+            type: 'var_cancel',
+            teamId: pendingRed.team === 'home' ? live.homeClubId : live.awayClubId,
+            playerName: pendingRed.foulerName,
+            text: `VERMELHO RETIRADO PELO VAR! Após revisão no vídeo, ${pendingRed.foulerName} (${clubName}) recebe apenas cartão amarelo.`,
+            isHighlight: true,
+          });
+          live.pendingVarRed = null;
+          return { scored: null, finished: false, halfTime: false, varEvent: 'cancelled' };
+        }
+      }
       live.varReview = null;
     } else if (live.varReview.decision !== 'checking' && live.varReview.timer <= 0) {
       live.varReview = null;
@@ -2253,9 +2386,11 @@ export function tickLiveMatch(
   const defExposure = defLine === 'alta' ? 0.02 : defLine === 'recuada' ? -0.015 : 0;
   const derbyBoost = live.isDerby ? 0.015 : 0;
 
+  const homeCapBonus = (live.homeCaptainLeadership ?? 11) >= 15 ? 0.008 : 0;
+  const awayCapBonus = (live.awayCaptainLeadership ?? 11) >= 15 ? 0.008 : 0;
   const attProb = isHomeBall
-    ? 0.175 + (hs.attack - as.defense) * 0.007 + MENTALITY_MOD[live.homeMentality] * 0.07 + live.homeMomentum * 0.0018 + tempoBoost + defExposure + derbyBoost
-    : 0.15 + (as.attack - hs.defense) * 0.007 + MENTALITY_MOD[live.awayMentality] * 0.07 - live.homeMomentum * 0.0018 + tempoBoost + defExposure + derbyBoost;
+    ? 0.145 + (hs.attack - as.defense) * 0.006 + MENTALITY_MOD[live.homeMentality] * 0.065 + live.homeMomentum * 0.0016 + tempoBoost + defExposure + derbyBoost + homeCapBonus
+    : 0.125 + (as.attack - hs.defense) * 0.006 + MENTALITY_MOD[live.awayMentality] * 0.065 - live.homeMomentum * 0.0016 + tempoBoost + defExposure + derbyBoost + awayCapBonus;
 
   let scored: 'home' | 'away' | null = null;
   const r = Math.random();
@@ -2280,8 +2415,9 @@ export function tickLiveMatch(
       ? live.minute - 45
       : undefined;
 
-  // In-match Penalty Kick awarded (foul inside the penalty box!)
-  if (r < 0.0085 && !live.pendingPenalty && !live.pendingFreeKick && !live.varReview) {
+  // In-match Penalty Kick awarded (~0.28–0.31 penalties/match total, real-world rate × referee tendency)
+  const penThreshold = 0.0031 * (live.referee?.penTendency ?? 1);
+  if (r < penThreshold && !live.pendingPenalty && !live.pendingFreeKick && !live.varReview) {
     const takerDot = pickPenaltyTakerDot(live, state, attTeam);
     const gkDot = live.dots.find((d) => d.team === defTeam && d.isGK);
     const fouler = pickRandomFieldDot(live.dots, defTeam, false);
@@ -2307,6 +2443,36 @@ export function tickLiveMatch(
       status: 'awaiting_kick',
       timer: 3,
     };
+    if (Math.random() < 0.26) {
+      const isValid = Math.random() < 0.8;
+      live.varReview = {
+        team: attTeam,
+        reason: 'penalti',
+        playerName: fouler.name,
+        decision: 'checking',
+        timer: 2,
+        lineX: 50,
+        attackerX: 50,
+      };
+      live.pendingVarPenalty = {
+        team: attTeam,
+        foulerId: fouler.playerId,
+        foulerName: fouler.name,
+        minDisplay,
+        added,
+        isValid,
+      };
+      live.events.unshift({
+        minute: minDisplay,
+        addedTime: added,
+        type: 'var_review',
+        teamId: attClubId,
+        playerName: fouler.name,
+        text: `VAR REVISANDO PÊNALTI! Falta de ${fouler.name} em lance para o ${attClub?.shortName} está sendo checada no monitor...`,
+        isHighlight: true,
+      });
+      return { scored: null, finished: false, halfTime: false, varEvent: 'checking' };
+    }
     live.events.unshift({
       minute: minDisplay,
       addedTime: added,
@@ -2319,10 +2485,10 @@ export function tickLiveMatch(
     return { scored: null, finished: false, halfTime: false, penaltyEvent: 'awarded' };
   }
 
-  // Dangerous Direct Free Kick awarded outside the box (~3.4% chance per minute)
+  // Dangerous Direct Free Kick awarded outside the box (~3.35% chance per minute)
   if (
-    r >= 0.0085 &&
-    r < 0.042 &&
+    r >= 0.0031 &&
+    r < 0.0366 &&
     !live.pendingPenalty &&
     !live.pendingFreeKick &&
     !live.varReview
@@ -2376,10 +2542,10 @@ export function tickLiveMatch(
     return { scored: null, finished: false, halfTime: false, freeKickEvent: 'awarded' };
   }
 
-  // In-match Injury event (~1.4% per minute, higher chance if player is tired!)
+  // In-match Injury event (~0.44% per minute ≈ 0.34–0.39 total/match, UEFA ECIS time-loss rate)
   if (
-    r >= 0.042 &&
-    r < 0.056 &&
+    r >= 0.0366 &&
+    r < 0.041 &&
     live.minute >= 6 &&
     !live.pendingPenalty &&
     !live.pendingFreeKick &&
@@ -2403,10 +2569,19 @@ export function tickLiveMatch(
           break;
         }
       }
+      // Medical staff actively lowers in-match injury probability for the user's club
+      const victimClubId = victim.team === 'home' ? live.homeClubId : live.awayClubId;
+      if (victimClubId === state.manager.clubId) {
+        const staffMult = getStaffBonuses(state).injuryRiskMult;
+        if (staffMult < 1 && Math.random() > staffMult) {
+          return { scored: null, finished: false, halfTime: false };
+        }
+      }
       const pl = state.players[victim.playerId];
       const sevRoll = Math.random();
       const severity: 'leve' | 'moderada' | 'grave' =
-        sevRoll < 0.52 ? 'leve' : sevRoll < 0.86 ? 'moderada' : 'grave';
+        sevRoll < 0.48 ? 'leve' : sevRoll < 0.84 ? 'moderada' : 'grave';
+      const isVerySevere = sevRoll >= 0.96;
       const injuryPool: Record<'leve' | 'moderada' | 'grave', { name: string; min: number; max: number }[]> = {
         leve: [
           { name: 'Pancada na Coxa', min: 3, max: 6 },
@@ -2418,11 +2593,17 @@ export function tickLiveMatch(
           { name: 'Lesão na Panturrilha', min: 12, max: 24 },
           { name: 'Entorse no Tornozelo', min: 14, max: 28 },
         ],
-        grave: [
-          { name: 'Ruptura de Fibras', min: 30, max: 52 },
-          { name: 'Lesão no Joelho', min: 42, max: 85 },
-          { name: 'Fratura por Estresse', min: 35, max: 65 },
-        ],
+        grave: isVerySevere
+          ? [
+              { name: 'Ruptura de Ligamento (LCA)', min: 120, max: 180 },
+              { name: 'Fratura na Tíbia', min: 90, max: 140 },
+              { name: 'Lesão de Menisco', min: 75, max: 120 },
+            ]
+          : [
+              { name: 'Ruptura de Fibras', min: 30, max: 52 },
+              { name: 'Lesão no Joelho', min: 38, max: 65 },
+              { name: 'Fratura por Estresse', min: 35, max: 60 },
+            ],
       };
       const picked =
         injuryPool[severity][Math.floor(Math.random() * injuryPool[severity].length)];
@@ -2586,13 +2767,52 @@ export function tickLiveMatch(
     const fatiguePenalty = shooterDot.condition < 62 ? 0.08 : shooterDot.condition < 72 ? 0.04 : 0;
     const rainSlipBonus = live.weather === 'Chuva Forte' ? 0.035 : live.weather === 'Chuva Leve' ? 0.015 : 0;
     const onTargetChance = clamp((0.40 + finishQuality * 0.20 - fatiguePenalty) * 100, 26, 70) / 100;
-    const goalChance = 0.16 + shotXg * 0.42 + (finishQuality - defGkQuality) * 0.12 + rainSlipBonus - fatiguePenalty * 0.5;
+    const goalChance = 0.128 + shotXg * 0.34 + (finishQuality - defGkQuality) * 0.11 + rainSlipBonus - fatiguePenalty * 0.5;
 
     if (Math.random() < onTargetChance) {
       if (attTeam === 'home') live.stats.homeOnTarget += 1;
       else live.stats.awayOnTarget += 1;
 
-      if (Math.random() < Math.max(0.10, Math.min(0.44, goalChance))) {
+      if (Math.random() < Math.max(0.08, Math.min(0.38, goalChance))) {
+        // Rare deflected open-play Own Goal (~2.2% of open-play goals, real-world rate)
+        if (Math.random() < 0.022) {
+          const defDot = pickRandomFieldDot(live.dots, defTeam, false);
+          scored = attTeam;
+          if (attTeam === 'home') {
+            live.homeGoals += 1;
+            live.homeMomentum = clamp(live.homeMomentum + 12, -50, 50);
+          } else {
+            live.awayGoals += 1;
+            live.homeMomentum = clamp(live.homeMomentum - 12, -50, 50);
+          }
+          if (defDot) defDot.rating = clamp((defDot.rating - 0.65) * 10, 50, 100) / 10;
+          live.goalFlash = { team: attTeam, scorer: `${defDot?.name || 'Zagueiro'} (GC)`, timer: 4 };
+          emitShotOrChained({
+            type: 'goal',
+            fromX: shotFromX,
+            fromY: shotFromY,
+            toX: attTeam === 'home' ? 102.2 : -2.2,
+            toY: goalY,
+            speed: 0.08,
+            isAir: true,
+            arcHeight: 8,
+            isGoalNet: true,
+            team: attTeam,
+            label: 'GOL CONTRA!',
+          });
+          live.events.unshift({
+            minute: minDisplay,
+            addedTime: added,
+            type: 'own_goal',
+            teamId: attClubId,
+            playerId: defDot?.playerId,
+            playerName: defDot?.name,
+            text: `GOL CONTRA! Chute de ${shooterDot.name} desvia em ${defDot?.name || 'defensor'} (${defClub?.shortName}) e morre no fundo da própria rede!`,
+            isHighlight: true,
+          });
+          positionTeamShape(live, shooterDot, attTeam, defTeam);
+          return { scored, finished: false, halfTime: false };
+        }
         // Ball clearly crosses the goal line and slams into the back of the net!
         const netGoalX = attTeam === 'home' ? 102.2 : -2.2;
         emitShotOrChained({
@@ -2827,7 +3047,42 @@ export function tickLiveMatch(
       if (defTeam === 'home') live.stats.homeFouls += 1;
       else live.stats.awayFouls += 1;
 
-      if (r > 0.994 && !fouler.red) {
+      const refStrict = live.referee?.strictness ?? 1;
+      const directRedCut = 1 - 0.0014 * refStrict; // ~0.10–0.12 direct reds/match
+      const secondYellowCut = 1 - 0.0095 * refStrict; // ~0.08–0.11 2nd-yellow reds/match
+      const yellowCut = 1 - 0.044 * refStrict; // ~3.5–4.0 yellows/match
+
+      if (r > directRedCut && !fouler.red) {
+        // ~35% of direct reds undergo VAR review
+        if (Math.random() < 0.35 && !live.varReview) {
+          live.varReview = {
+            team: defTeam,
+            reason: 'vermelho',
+            playerName: fouler.name,
+            decision: 'checking',
+            timer: 2,
+            lineX: 50,
+            attackerX: 50,
+          };
+          live.pendingVarRed = {
+            team: defTeam,
+            foulerId: fouler.playerId,
+            foulerName: fouler.name,
+            minDisplay,
+            added,
+            confirmRed: Math.random() < 0.76,
+          };
+          live.events.unshift({
+            minute: minDisplay,
+            addedTime: added,
+            type: 'var_review',
+            teamId: defClubId,
+            playerName: fouler.name,
+            text: `VAR CHAMANDO! Entrada dura de ${fouler.name} (${defClub?.shortName}) está sendo analisada para possível cartão vermelho...`,
+            isHighlight: true,
+          });
+          return { scored: null, finished: false, halfTime: false, varEvent: 'checking' };
+        }
         // Direct Red Card
         fouler.red = true;
         if (defTeam === 'home') {
@@ -2846,7 +3101,7 @@ export function tickLiveMatch(
           text: `CARTÃO VERMELHO DIRETO! ${fouler.name} (${defClub?.shortName}) é expulso e deixa a equipe com um a menos!`,
           isHighlight: true,
         });
-      } else if (r > 0.968 && fouler.yellow && !fouler.red) {
+      } else if (r > secondYellowCut && fouler.yellow && !fouler.red) {
         // Second Yellow Card -> Expulsion!
         fouler.red = true;
         fouler.rating = clamp((fouler.rating - 0.5) * 10, 50, 100) / 10;
@@ -2868,7 +3123,7 @@ export function tickLiveMatch(
           text: `SEGUNDO AMARELO E VERMELHO! ${fouler.name} (${defClub?.shortName}) mata o ataque, recebe o 2º cartão amarelo e vai para o chuveiro mais cedo!`,
           isHighlight: true,
         });
-      } else if (r > 0.962 && !fouler.yellow && !fouler.red) {
+      } else if (r > yellowCut && !fouler.yellow && !fouler.red) {
         fouler.yellow = true;
         fouler.rating = clamp((fouler.rating - 0.2) * 10, 50, 100) / 10;
         if (defTeam === 'home') live.stats.homeYellows += 1;
@@ -3771,7 +4026,8 @@ export function commitMatchResult(live: LiveMatchState, state: SaveState): void 
     p.stats.ratingSum += d.rating;
     p.stats.ratingCount += 1;
     p.form = [...p.form.slice(-4), d.rating];
-    p.condition = Math.round(clamp(d.condition, 58, 98));
+    const travelFatigue = live.isInternationalTrip && d.team === 'away' ? 4 : 0;
+    p.condition = Math.round(clamp(d.condition - travelFatigue, 55, 98));
   });
 
   // Apply any in-match injuries directly to player records

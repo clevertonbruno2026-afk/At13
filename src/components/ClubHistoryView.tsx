@@ -925,6 +925,84 @@ export const ClubHistoryView: React.FC<ClubHistoryViewProps> = ({ state }) => {
                 </div>
               </div>
             </div>
+
+            {/* Archived Official Season Awards */}
+            {(state.seasonAwards?.length ?? 0) > 0 && (
+              <div className="bg-[#0e1625] border border-slate-800 rounded-lg overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-display text-lg font-bold text-white">
+                    <Award className="w-4 h-4 text-amber-400" />
+                    Histórico de Premiações Anuais
+                  </div>
+                  <span className="text-[11px] font-mono-num text-slate-400">
+                    {state.seasonAwards!.length} {state.seasonAwards!.length === 1 ? 'temporada' : 'temporadas'}
+                  </span>
+                </div>
+                <div className="divide-y divide-slate-800/70">
+                  {[...state.seasonAwards!]
+                    .sort((a, b) => b.year - a.year)
+                    .map((rec) => {
+                      const items = [
+                        { label: 'MVP', w: rec.mvp, accent: 'text-amber-300' },
+                        { label: 'Artilheiro', w: rec.topScorer, accent: 'text-emerald-300' },
+                        { label: 'Assistências', w: rec.topAssister, accent: 'text-sky-300' },
+                        { label: 'Luva de Ouro', w: rec.goldenGlove, accent: 'text-emerald-200' },
+                        { label: 'Revelação Sub-21', w: rec.goldenBoy, accent: 'text-amber-200' },
+                      ].filter((x) => x.w);
+                      return (
+                        <div key={`${rec.year}_${rec.leagueId}`} className="p-5 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="text-sm font-semibold text-white">
+                              Temporada <span className="font-mono-num text-amber-300">{rec.year}</span> ·{' '}
+                              <span className="text-slate-300">{getCompetitionName(rec.leagueId)}</span>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
+                            {items.map(({ label, w, accent }) => (
+                              <div
+                                key={label}
+                                className="p-3 rounded bg-[#0b1220] border border-slate-800/80 space-y-1 min-w-0"
+                              >
+                                <div className="text-[10px] uppercase tracking-wider text-slate-500">{label}</div>
+                                <div className={`font-semibold truncate ${accent}`}>{w!.playerName}</div>
+                                <div className="flex items-center justify-between gap-1 text-[10px] text-slate-400">
+                                  <span className="inline-flex items-center gap-1 min-w-0 truncate">
+                                    {renderCrest(w!.clubId, 14)}
+                                    <span className="truncate">{state.clubs[w!.clubId]?.shortName || w!.clubId}</span>
+                                  </span>
+                                  <span className="font-mono-num text-slate-300 shrink-0">{w!.statLabel}</span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                          {rec.teamOfSeason.length > 0 && (
+                            <div className="pt-2 border-t border-slate-800/60">
+                              <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1.5">
+                                Seleção da Temporada
+                              </div>
+                              <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-300">
+                                {rec.teamOfSeason.map((p, idx) => (
+                                  <span key={p.playerId} className="inline-flex items-center gap-1">
+                                    <span className={`font-mono-num font-semibold ${getPositionColorClass(p.position)}`}>
+                                      {p.position}
+                                    </span>
+                                    <span className={p.clubId === userClubId ? 'text-emerald-300 font-semibold' : ''}>
+                                      {p.playerName}
+                                    </span>
+                                    {idx < rec.teamOfSeason.length - 1 && (
+                                      <span className="text-slate-600 ml-1">·</span>
+                                    )}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
           </div>
         );
       })()}

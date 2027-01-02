@@ -10,7 +10,7 @@ import {
   Dumbbell,
   Globe2,
   History,
-  Home,
+  Inbox,
   LogOut,
   Save,
   Shield,
@@ -27,6 +27,8 @@ interface SidebarProps {
   manager: ManagerProfile;
   activeTab: ActiveTab;
   unreadCount: number;
+  pendingBidsCount?: number;
+  shortlistCount?: number;
   isUnemployed?: boolean;
   onSelectTab: (tab: ActiveTab) => void;
   onSaveGame: () => void;
@@ -40,48 +42,47 @@ interface NavItem {
 }
 
 interface NavSection {
-  title: string;
+  title?: string;
   items: NavItem[];
 }
 
 const NAV_SECTIONS: NavSection[] = [
   {
-    title: 'Central',
     items: [
-      { id: 'inicio', label: 'Início', icon: Home },
-      { id: 'calendario', label: 'Calendário', icon: Calendar },
-      { id: 'dados', label: 'Central de Dados', icon: BarChart3 },
+      { id: 'inicio', label: 'Caixa de Entrada', icon: Inbox },
     ],
   },
   {
-    title: 'Elenco & Campo',
+    title: 'Elenco',
     items: [
       { id: 'elenco', label: 'Elenco', icon: Users },
       { id: 'taticas', label: 'Táticas', icon: Shield },
       { id: 'treinamento', label: 'Treinamento', icon: Dumbbell },
       { id: 'base', label: 'Base Sub-20', icon: Sparkles },
-    ],
-  },
-  {
-    title: 'Mercado & Equipe',
-    items: [
-      { id: 'transferencias', label: 'Transferências', icon: ArrowLeftRight },
-      { id: 'olheiros', label: 'Olheiros', icon: Compass },
       { id: 'comissao', label: 'Comissão Técnica', icon: UserCheck },
     ],
   },
   {
-    title: 'Mundo & História',
+    title: 'Recrutamento',
     items: [
-      { id: 'competicoes', label: 'Competições', icon: Trophy },
-      { id: 'historico', label: 'Histórico', icon: History },
-      { id: 'selecoes', label: 'Seleções', icon: Globe2 },
+      { id: 'olheiros', label: 'Olheiros', icon: Compass },
+      { id: 'transferencias', label: 'Transferências', icon: ArrowLeftRight },
     ],
   },
   {
-    title: 'Clube & Carreira',
+    title: 'Temporada',
+    items: [
+      { id: 'calendario', label: 'Calendário', icon: Calendar },
+      { id: 'competicoes', label: 'Competições', icon: Trophy },
+      { id: 'dados', label: 'Central de Dados', icon: BarChart3 },
+    ],
+  },
+  {
+    title: 'Clube & Mundo',
     items: [
       { id: 'financas', label: 'Finanças', icon: Wallet },
+      { id: 'historico', label: 'Histórico', icon: History },
+      { id: 'selecoes', label: 'Seleções', icon: Globe2 },
       { id: 'empregos', label: 'Empregos', icon: Briefcase },
       { id: 'online', label: 'Online', icon: Wifi },
     ],
@@ -93,6 +94,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   manager,
   activeTab,
   unreadCount,
+  pendingBidsCount = 0,
+  shortlistCount = 0,
   isUnemployed,
   onSelectTab,
   onSaveGame,
@@ -101,7 +104,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const boardCritical = !isUnemployed && club.boardConfidence < 30;
 
   return (
-    <aside className="w-[236px] shrink-0 bg-[#0b1220] border-r border-slate-800/80 flex flex-col h-screen sticky top-0 select-none">
+    <aside className="w-[232px] shrink-0 bg-[#0b1220] border-r border-slate-800/80 flex flex-col h-screen sticky top-0 select-none">
       {/* Club Header */}
       <div className="px-4 py-3.5 border-b border-slate-800/80 flex items-center gap-3">
         {isUnemployed ? (
@@ -141,13 +144,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
-      {/* Grouped Navigation */}
+      {/* FM-Style Grouped Navigation */}
       <nav className="flex-1 overflow-y-auto py-2.5 px-2.5 space-y-3">
-        {NAV_SECTIONS.map((section) => (
-          <div key={section.title} className="space-y-0.5">
-            <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-              {section.title}
-            </div>
+        {NAV_SECTIONS.map((section, sIdx) => (
+          <div key={section.title || `top-${sIdx}`} className="space-y-0.5">
+            {section.title && (
+              <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                {section.title}
+              </div>
+            )}
             {section.items.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -168,6 +173,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {item.id === 'inicio' && unreadCount > 0 && (
                     <span className="font-mono-num text-[10px] font-bold text-emerald-300 shrink-0">
                       {unreadCount}
+                    </span>
+                  )}
+                  {item.id === 'transferencias' && pendingBidsCount > 0 && (
+                    <span
+                      className="font-mono-num text-[10px] font-bold text-amber-300 shrink-0"
+                      title={`${pendingBidsCount} proposta(s) aguardando resposta`}
+                    >
+                      {pendingBidsCount}
+                    </span>
+                  )}
+                  {item.id === 'olheiros' && shortlistCount > 0 && (
+                    <span
+                      className="font-mono-num text-[10px] text-slate-500 shrink-0"
+                      title={`${shortlistCount} jogador(es) na lista de observação`}
+                    >
+                      {shortlistCount}
                     </span>
                   )}
                   {item.id === 'empregos' && (isUnemployed || boardCritical) && (

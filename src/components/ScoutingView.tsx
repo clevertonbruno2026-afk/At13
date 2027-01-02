@@ -9,6 +9,7 @@ import {
   getStarRating,
 } from '../engine/attributes';
 import { ClubCrest } from './ClubCrest';
+import { PlayerFace } from './PlayerFace';
 import { Search, Star, X } from 'lucide-react';
 
 interface ScoutingViewProps {
@@ -106,15 +107,28 @@ export const ScoutingView: React.FC<ScoutingViewProps> = ({
                     {p.position}
                   </td>
                   <td className="py-2.5 px-2">
-                    <button
-                      onClick={() => onSelectPlayer(p)}
-                      className="font-medium text-white hover:text-emerald-300 text-left cursor-pointer"
-                    >
-                      {p.name}
-                    </button>
-                    <div className="text-[11px] text-slate-500">
-                      {p.nationality}
-                      {!est.exact && <span className="ml-1 text-slate-600">· Est. {est.confidence}%</span>}
+                    <div className="flex items-center gap-2.5">
+                      <PlayerFace
+                        playerId={p.id}
+                        name={p.name}
+                        size={28}
+                        primaryColor={c?.primaryColor}
+                        secondaryColor={c?.secondaryColor}
+                        age={p.age}
+                        nationality={p.nationality}
+                      />
+                      <div className="min-w-0">
+                        <button
+                          onClick={() => onSelectPlayer(p)}
+                          className="font-medium text-white hover:text-emerald-300 text-left cursor-pointer"
+                        >
+                          {p.name}
+                        </button>
+                        <div className="text-[11px] text-slate-500">
+                          {p.nationality}
+                          {!est.exact && <span className="ml-1 text-slate-600">· Est. {est.confidence}%</span>}
+                        </div>
+                      </div>
                     </div>
                   </td>
                   <td className="py-2.5 px-2">

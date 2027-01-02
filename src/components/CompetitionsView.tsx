@@ -1,21 +1,26 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { LEAGUES, STATE_COMPETITIONS } from '../data/clubs';
-import { CompetitionType, Fixture, LeagueId, SaveState, StandingRow, StateCompId } from '../types/fm';
+import { CompetitionType, Fixture, LeagueId, Player, SaveState, StandingRow, StateCompId } from '../types/fm';
 import {
   calculateStandings,
   CUP_META,
   getTopAssists,
   getTopCleanSheets,
+  getTopDiscipline,
   getTopScorers,
   isNationalSeasonFinished,
 } from '../engine/season';
 import { ClubCrest } from './ClubCrest';
-import { ArrowRight, History, Trophy } from 'lucide-react';
+import { formatDatePt } from '../engine/attributes';
+import { ArrowRight, Bell, ChevronLeft, ChevronRight, History, Trophy } from 'lucide-react';
 import { getCompetitionAllTimeRanking, getCompetitionFullHistory } from '../data/clubHistory';
 
 interface CompetitionsViewProps {
   state: SaveState;
   onStartNextSeason: () => void;
+  onOpenClub?: (clubId: string) => void;
+  onSelectPlayer?: (player: Player) => void;
+  onToggleFollowCompetition?: (compId: CompetitionType) => void;
 }
 
 const BRAZIL_LEAGUES: LeagueId[] = ['brasileirao', 'serie_b', 'serie_c', 'serie_d'];
@@ -77,7 +82,13 @@ const STATE_IDS: StateCompId[] = [
   'acreano',
 ];
 
-export const CompetitionsView: React.FC<CompetitionsViewProps> = ({ state, onStartNextSeason }) => {
+export const CompetitionsView: React.FC<CompetitionsViewProps> = ({
+  state,
+  onStartNextSeason,
+  onOpenClub,
+  onSelectPlayer,
+  onToggleFollowCompetition,
+}) => {
   const userClub = state.clubs[state.manager.clubId];
   const initialCategory =
     userClub.leagueId === 'estadual'
@@ -91,11 +102,13 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({ state, onSta
       : userClub.leagueId;
   const [category, setCategory] = useState<'nacionais' | 'estaduais' | 'internacional'>(initialCategory);
   const [comp, setComp] = useState<CompetitionType>(initialComp);
-  const [section, setSection] = useState<'tabela' | 'artilharia' | 'assistencias' | 'goleiros' | 'campeoes'>('tabela');
+  const [section, setSection] = useState<'tabela' | 'rodadas' | 'artilharia' | 'assistencias' | 'goleiros' | 'disciplina' | 'campeoes'>('tabela');
   const [serieCPhase, setSerieCPhase] = useState<'fase1' | 'quadrangular' | 'final'>('fase1');
   const [onlyMyClubStats, setOnlyMyClubStats] = useState(false);
+  const [selectedRound, setSelectedRound] = useState<number | null>(null);
 
   const seasonFinished = isNationalSeasonFinished(state);
+  const isFollowedComp = Boolean(state.newsSubscriptions?.competitions.includes(comp));
 
   const handleCategorySwitch = (cat: 'nacionais' | 'estaduais' | 'internacional') => {
     setCategory(cat);
@@ -107,6 +120,41 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({ state, onSta
     } else {
       setComp(INTL_COMPS.includes(userClub.leagueId) ? userClub.leagueId : 'libertadores');
     }
+  };
+
+  const renderClubButton = (
+    clubId: string,
+    label: string | undefined,
+    size = 20,
+    textClass = 'text-slate-100 font-medium',
+    extra?: React.ReactNode
+  ) => {
+    const canOpen = Boolean(onOpenClub && state.clubs[clubId]);
+    if (!canOpen) {
+      return (
+        <span className="inline-flex items-center gap-2 min-w-0">
+          {renderCrest(clubId, size)}
+          <span className={`truncate ${textClass}`}>{label || clubId}</span>
+          {extra}
+        </span>
+      );
+    }
+    return (
+      <button
+        type="button"
+        onClick={() => onOpenClub?.(clubId)}
+        title={`Ver informações de ${state.clubs[clubId]?.name || label || clubId}`}
+        className="inline-flex items-center gap-2 min-w-0 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500 rounded-sm"
+      >
+        <span className="shrink-0 transition-transform group-hover:scale-105">
+          {renderCrest(clubId, size)}
+        </span>
+        <span className={`truncate group-hover:text-emerald-300 group-hover:underline underline-offset-2 transition-colors ${textClass}`}>
+          {label || clubId}
+        </span>
+        {extra}
+      </button>
+    );
   };
 
   const renderCrest = (clubId: string, size = 20) => {
@@ -185,6 +233,7 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({ state, onSta
             <th className="py-2.5 px-2 text-right font-medium">GP</th>
             <th className="py-2.5 px-2 text-right font-medium">GC</th>
             <th className="py-2.5 px-2 text-right font-medium">SG</th>
+            {!title && <th className="py-2.5 px-2 text-right font-medium">%</th>}
             {!title && <th className="py-2.5 pr-4 text-right font-medium">Últimos 5</th>}
           </tr>
         </thead>
@@ -193,19 +242,20 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({ state, onSta
             const c = state.clubs[r.clubId];
             const isMe = r.clubId === userClub.id;
             const zoneCls = getRowZoneColor(idx, rows.length, compId, stage);
+            const pct = r.played > 0 ? Math.round((r.points / (r.played * 3)) * 100) : 0;
             return (
               <tr key={r.clubId} className={isMe ? 'bg-emerald-600/15' : 'hover:bg-[#152238]/60'}>
                 <td className={`py-2.5 pl-4 font-mono-num ${zoneCls}`}>{idx + 1}</td>
                 <td className="py-2.5 px-2">
-                  <div className="flex items-center gap-2.5">
-                    {renderCrest(r.clubId, 20)}
-                    <span className={isMe ? 'font-semibold text-emerald-300' : 'text-slate-100 font-medium'}>
-                      {title ? c?.shortName : c?.name}
-                    </span>
-                    {c?.state && !title && (
-                      <span className="text-[10px] text-slate-500 font-mono-num">{c.state}</span>
-                    )}
-                  </div>
+                  {renderClubButton(
+                    r.clubId,
+                    title ? c?.shortName : c?.name,
+                    20,
+                    isMe ? 'font-semibold text-emerald-300' : 'text-slate-100 font-medium',
+                    c?.state && !title ? (
+                      <span className="text-[10px] text-slate-500 font-mono-num shrink-0">{c.state}</span>
+                    ) : undefined
+                  )}
                 </td>
                 <td className="py-2.5 px-2 text-right font-mono-num font-bold text-white">{r.points}</td>
                 <td className="py-2.5 px-2 text-right font-mono-num text-slate-300">{r.played}</td>
@@ -217,6 +267,9 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({ state, onSta
                 <td className="py-2.5 px-2 text-right font-mono-num text-slate-200">
                   {r.goalDiff > 0 ? `+${r.goalDiff}` : r.goalDiff}
                 </td>
+                {!title && (
+                  <td className="py-2.5 px-2 text-right font-mono-num text-slate-400">{pct}%</td>
+                )}
                 {!title && (
                   <td className="py-2.5 pr-4 text-right">
                     <div className="inline-flex items-center gap-1">
@@ -284,20 +337,14 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({ state, onSta
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          {renderCrest(m.homeClubId, 18)}
-                          <span className="text-slate-200 truncate">{h?.shortName}</span>
-                        </div>
-                        <span className="font-mono-num font-bold text-white">
+                        {renderClubButton(m.homeClubId, h?.shortName, 18, 'text-slate-200')}
+                        <span className="font-mono-num font-bold text-white shrink-0">
                           {m.played ? m.homeGoals : '-'}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          {renderCrest(m.awayClubId, 18)}
-                          <span className="text-slate-200 truncate">{a?.shortName}</span>
-                        </div>
-                        <span className="font-mono-num font-bold text-white">
+                        {renderClubButton(m.awayClubId, a?.shortName, 18, 'text-slate-200')}
+                        <span className="font-mono-num font-bold text-white shrink-0">
                           {m.played ? m.awayGoals : '-'}
                         </span>
                       </div>
@@ -368,11 +415,47 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({ state, onSta
   const topScorers = !hideStatTabs ? getTopScorers(comp, state) : [];
   const topAssists = !hideStatTabs ? getTopAssists(comp, state) : [];
   const topGKs = !hideStatTabs ? getTopCleanSheets(comp, state) : [];
+  const topDiscipline = !hideStatTabs ? getTopDiscipline(comp, state) : [];
   const compPastWinners = getCompetitionFullHistory(comp, state);
   const compRanking = getCompetitionAllTimeRanking(comp, state);
 
   const cupMatches = state.fixtures.filter((f) => f.competition === 'copa_mundial');
   const koMatches = state.fixtures.filter((f) => f.competition === comp && f.stage === 'knockout');
+
+  const compFixtures = useMemo(
+    () => state.fixtures.filter((f) => f.competition === comp),
+    [state.fixtures, comp]
+  );
+  const availableRounds = useMemo(
+    () => Array.from(new Set(compFixtures.map((f) => f.round))).sort((a, b) => a - b),
+    [compFixtures]
+  );
+  const activeRound = useMemo(() => {
+    if (selectedRound !== null && availableRounds.includes(selectedRound)) return selectedRound;
+    const nextUnplayed = compFixtures.filter((f) => !f.played).sort((a, b) => a.round - b.round)[0];
+    return nextUnplayed?.round ?? availableRounds[availableRounds.length - 1] ?? 1;
+  }, [selectedRound, availableRounds, compFixtures]);
+  const roundMatches = useMemo(
+    () => compFixtures.filter((f) => f.round === activeRound).sort((a, b) => a.date.localeCompare(b.date)),
+    [compFixtures, activeRound]
+  );
+  const leagueSummary = useMemo(() => {
+    if (!(comp in LEAGUES) || comp === 'serie_c' || comp === 'serie_d') return null;
+    const rows = calculateStandings(comp, state);
+    if (rows.length === 0) return null;
+    const playedFixtures = compFixtures.filter((f) => f.played && f.homeGoals !== undefined && f.awayGoals !== undefined);
+    const totalGoals = playedFixtures.reduce((s, f) => s + (f.homeGoals ?? 0) + (f.awayGoals ?? 0), 0);
+    const bestAttack = [...rows].sort((a, b) => b.goalsFor - a.goalsFor)[0];
+    const bestDefense = [...rows].filter((r) => r.played > 0).sort((a, b) => a.goalsAgainst - b.goalsAgainst)[0] || rows[0];
+    return {
+      leader: rows[0],
+      bestAttack,
+      bestDefense,
+      playedCount: playedFixtures.length,
+      totalCount: compFixtures.length,
+      goalsPerMatch: playedFixtures.length > 0 ? (totalGoals / playedFixtures.length).toFixed(2) : '—',
+    };
+  }, [comp, state, compFixtures]);
 
   return (
     <div className="space-y-5">
@@ -542,21 +625,42 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({ state, onSta
 
       {/* Format info bar + view toggle */}
       <div className="bg-[#0e1625] border border-slate-800 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="font-display text-lg font-bold text-white leading-tight">{compTitle}</div>
-          <div className="text-[11px] text-slate-400 mt-0.5">{formatSummary}</div>
+        <div className="min-w-0 flex items-start gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <div className="font-display text-lg font-bold text-white leading-tight">{compTitle}</div>
+              {onToggleFollowCompetition && (
+                <button
+                  type="button"
+                  onClick={() => onToggleFollowCompetition(comp)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-medium rounded border cursor-pointer transition-colors ${
+                    isFollowedComp
+                      ? 'bg-sky-600/20 border-sky-500/50 text-sky-300'
+                      : 'bg-[#080d17] border-slate-700 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Bell className="w-3 h-3" />
+                  {isFollowedComp ? 'Seguindo' : 'Seguir'}
+                </button>
+              )}
+            </div>
+            <div className="text-[11px] text-slate-400 mt-0.5">{formatSummary}</div>
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-1 p-1 bg-[#080d17] border border-slate-800 rounded-md">
           {(hideStatTabs
             ? ([
                 ['tabela', 'Mata-Mata'],
+                ['rodadas', 'Jogos'],
                 ['campeoes', 'Últimos Campeões'],
               ] as const)
             : ([
                 ['tabela', 'Tabela'],
+                ['rodadas', 'Rodadas'],
                 ['artilharia', 'Artilharia'],
                 ['assistencias', 'Assistências'],
                 ['goleiros', 'Sem Sofrer Gol'],
+                ['disciplina', 'Disciplina'],
                 ['campeoes', 'Últimos Campeões'],
               ] as const)
           ).map(([id, label]) => (
@@ -624,28 +728,28 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({ state, onSta
                             )}
                           </td>
                           <td className="py-2.5 px-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                              {entry.championId && state.clubs[entry.championId] ? (
-                                renderCrest(entry.championId, 18)
-                              ) : (
+                            {entry.championId && state.clubs[entry.championId] ? (
+                              renderClubButton(
+                                entry.championId,
+                                entry.championName,
+                                18,
+                                `font-semibold ${isUserChamp ? 'text-emerald-300' : 'text-amber-300'}`
+                              )
+                            ) : (
+                              <div className="flex items-center gap-2 min-w-0">
                                 <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                              )}
-                              <span
-                                className={`font-semibold truncate ${
-                                  isUserChamp ? 'text-emerald-300' : 'text-amber-300'
-                                }`}
-                              >
-                                {entry.championName}
-                              </span>
-                            </div>
+                                <span className={`font-semibold truncate ${isUserChamp ? 'text-emerald-300' : 'text-amber-300'}`}>
+                                  {entry.championName}
+                                </span>
+                              </div>
+                            )}
                           </td>
                           <td className="py-2.5 pr-4">
-                            <div className="flex items-center gap-2 min-w-0">
-                              {entry.runnerUpId && state.clubs[entry.runnerUpId] && renderCrest(entry.runnerUpId, 16)}
-                              <span className="text-slate-400 truncate">
-                                {entry.runnerUpName || '—'}
-                              </span>
-                            </div>
+                            {entry.runnerUpId && state.clubs[entry.runnerUpId] ? (
+                              renderClubButton(entry.runnerUpId, entry.runnerUpName || '—', 16, 'text-slate-400')
+                            ) : (
+                              <span className="text-slate-400 truncate">{entry.runnerUpName || '—'}</span>
+                            )}
                           </td>
                         </tr>
                       );
@@ -680,10 +784,18 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({ state, onSta
                         <span className="font-mono-num text-[11px] text-slate-500 w-5 shrink-0">
                           {idx + 1}º
                         </span>
-                        {row.clubId && state.clubs[row.clubId] && renderCrest(row.clubId, 18)}
-                        <span className={`truncate ${isMe ? 'text-emerald-300 font-semibold' : 'text-slate-200'}`}>
-                          {row.name}
-                        </span>
+                        {row.clubId && state.clubs[row.clubId] ? (
+                          renderClubButton(
+                            row.clubId,
+                            row.name,
+                            18,
+                            isMe ? 'text-emerald-300 font-semibold' : 'text-slate-200'
+                          )
+                        ) : (
+                          <span className={`truncate ${isMe ? 'text-emerald-300 font-semibold' : 'text-slate-200'}`}>
+                            {row.name}
+                          </span>
+                        )}
                       </div>
                       <span className="flex items-center gap-1.5 shrink-0">
                         <span className="font-mono-num font-bold text-amber-300">
@@ -732,18 +844,12 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({ state, onSta
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          {renderCrest(m.homeClubId, 18)}
-                          <span className="text-slate-200 truncate">{state.clubs[m.homeClubId]?.shortName}</span>
-                        </div>
-                        <span className="font-mono-num font-bold text-white">{m.played ? m.homeGoals : '-'}</span>
+                        {renderClubButton(m.homeClubId, state.clubs[m.homeClubId]?.shortName, 18, 'text-slate-200')}
+                        <span className="font-mono-num font-bold text-white shrink-0">{m.played ? m.homeGoals : '-'}</span>
                       </div>
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          {renderCrest(m.awayClubId, 18)}
-                          <span className="text-slate-200 truncate">{state.clubs[m.awayClubId]?.shortName}</span>
-                        </div>
-                        <span className="font-mono-num font-bold text-white">{m.played ? m.awayGoals : '-'}</span>
+                        {renderClubButton(m.awayClubId, state.clubs[m.awayClubId]?.shortName, 18, 'text-slate-200')}
+                        <span className="font-mono-num font-bold text-white shrink-0">{m.played ? m.awayGoals : '-'}</span>
                       </div>
                     </div>
                   ))
@@ -751,6 +857,85 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({ state, onSta
               </div>
             );
           })}
+        </div>
+      ) : section === 'rodadas' ? (
+        <div className="bg-[#0e1625] border border-slate-800 rounded-lg overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-800 bg-[#0b1220] flex flex-wrap items-center justify-between gap-3">
+            <div className="text-sm font-display font-bold text-white">
+              {roundMatches[0]?.roundLabel || `Rodada ${activeRound}`}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={availableRounds.indexOf(activeRound) <= 0}
+                onClick={() => {
+                  const idx = availableRounds.indexOf(activeRound);
+                  if (idx > 0) setSelectedRound(availableRounds[idx - 1]);
+                }}
+                className="p-1.5 rounded bg-[#080d17] border border-slate-800 text-slate-300 hover:text-white disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                aria-label="Rodada anterior"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <select
+                value={activeRound}
+                onChange={(e) => setSelectedRound(Number(e.target.value))}
+                className="px-3 py-1 bg-[#080d17] border border-slate-700 rounded text-xs font-mono-num text-white"
+              >
+                {availableRounds.map((rn) => (
+                  <option key={rn} value={rn}>
+                    Rodada {rn}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={availableRounds.indexOf(activeRound) >= availableRounds.length - 1}
+                onClick={() => {
+                  const idx = availableRounds.indexOf(activeRound);
+                  if (idx >= 0 && idx < availableRounds.length - 1) setSelectedRound(availableRounds[idx + 1]);
+                }}
+                className="p-1.5 rounded bg-[#080d17] border border-slate-800 text-slate-300 hover:text-white disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                aria-label="Próxima rodada"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+          {roundMatches.length === 0 ? (
+            <div className="p-10 text-center text-xs text-slate-400">
+              Nenhuma partida agendada nesta competição ainda.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-800/60">
+              {roundMatches.map((m) => {
+                const h = state.clubs[m.homeClubId];
+                const a = state.clubs[m.awayClubId];
+                const isMine = m.homeClubId === userClub.id || m.awayClubId === userClub.id;
+                return (
+                  <div
+                    key={m.id}
+                    className={`px-4 py-3 grid grid-cols-12 items-center gap-2 text-xs ${
+                      isMine ? 'bg-emerald-600/12' : 'hover:bg-[#152238]/50'
+                    }`}
+                  >
+                    <div className="col-span-2 text-[11px] font-mono-num text-slate-500">
+                      {formatDatePt(m.date)}
+                    </div>
+                    <div className="col-span-4 flex justify-end min-w-0">
+                      {renderClubButton(m.homeClubId, h?.shortName, 20, m.homeClubId === userClub.id ? 'text-emerald-300 font-semibold' : 'text-slate-100 font-medium')}
+                    </div>
+                    <div className="col-span-2 text-center font-mono-num font-bold text-white">
+                      {m.played ? `${m.homeGoals} × ${m.awayGoals}` : 'vs'}
+                    </div>
+                    <div className="col-span-4 flex justify-start min-w-0">
+                      {renderClubButton(m.awayClubId, a?.shortName, 20, m.awayClubId === userClub.id ? 'text-emerald-300 font-semibold' : 'text-slate-100 font-medium')}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       ) : isPureKnockoutCup ? (
         <div className="space-y-4">
@@ -764,6 +949,70 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({ state, onSta
         </div>
       ) : section === 'tabela' ? (
         <div className="space-y-5">
+          {leagueSummary && (
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="bg-[#0e1625] border border-slate-800 rounded-lg px-4 py-3 min-w-0">
+                <div className="text-[10px] text-slate-400">Líder</div>
+                <div className="mt-1 truncate">
+                  {renderClubButton(
+                    leagueSummary.leader.clubId,
+                    state.clubs[leagueSummary.leader.clubId]?.shortName,
+                    18,
+                    'text-sm font-semibold text-white'
+                  )}
+                </div>
+                <div className="text-[11px] font-mono-num text-emerald-400 mt-0.5">
+                  {leagueSummary.leader.points} pts · {leagueSummary.leader.played}J
+                </div>
+              </div>
+              <div className="bg-[#0e1625] border border-slate-800 rounded-lg px-4 py-3 min-w-0">
+                <div className="text-[10px] text-slate-400">Melhor Ataque</div>
+                <div className="mt-1 truncate">
+                  {renderClubButton(
+                    leagueSummary.bestAttack.clubId,
+                    state.clubs[leagueSummary.bestAttack.clubId]?.shortName,
+                    18,
+                    'text-sm font-semibold text-white'
+                  )}
+                </div>
+                <div className="text-[11px] font-mono-num text-sky-400 mt-0.5">
+                  {leagueSummary.bestAttack.goalsFor} gols marcados
+                </div>
+              </div>
+              <div className="bg-[#0e1625] border border-slate-800 rounded-lg px-4 py-3 min-w-0">
+                <div className="text-[10px] text-slate-400">Melhor Defesa</div>
+                <div className="mt-1 truncate">
+                  {renderClubButton(
+                    leagueSummary.bestDefense.clubId,
+                    state.clubs[leagueSummary.bestDefense.clubId]?.shortName,
+                    18,
+                    'text-sm font-semibold text-white'
+                  )}
+                </div>
+                <div className="text-[11px] font-mono-num text-amber-300 mt-0.5">
+                  {leagueSummary.bestDefense.goalsAgainst} gols sofridos
+                </div>
+              </div>
+              <div className="bg-[#0e1625] border border-slate-800 rounded-lg px-4 py-3">
+                <div className="text-[10px] text-slate-400">Média de Gols</div>
+                <div className="text-xl font-mono-num font-bold text-white mt-0.5">
+                  {leagueSummary.goalsPerMatch}
+                </div>
+                <div className="text-[11px] text-slate-500">por partida</div>
+              </div>
+              <div className="bg-[#0e1625] border border-slate-800 rounded-lg px-4 py-3 col-span-2 lg:col-span-1">
+                <div className="text-[10px] text-slate-400">Andamento</div>
+                <div className="text-xl font-mono-num font-bold text-emerald-400 mt-0.5">
+                  {leagueSummary.totalCount > 0
+                    ? `${Math.round((leagueSummary.playedCount / leagueSummary.totalCount) * 100)}%`
+                    : '0%'}
+                </div>
+                <div className="text-[11px] font-mono-num text-slate-500">
+                  {leagueSummary.playedCount} / {leagueSummary.totalCount} jogos
+                </div>
+              </div>
+            </div>
+          )}
           {/* Continental Group + KO cups (Libertadores & Champions League) */}
           {isGroupCup && (
             Object.keys(state.cupGroups?.[comp] || {}).length === 0 ? (
@@ -934,6 +1183,76 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({ state, onSta
             )}
           </div>
         </div>
+      ) : section === 'disciplina' ? (
+        <div className="bg-[#0e1625] border border-slate-800 rounded-lg overflow-hidden">
+          <div className="px-4 py-2.5 border-b border-slate-800 bg-[#0b1220] flex items-center justify-between gap-3">
+            <span className="text-xs font-semibold text-slate-200">Ranking de Disciplina (Cartões)</span>
+            <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer whitespace-nowrap">
+              <input
+                type="checkbox"
+                checked={onlyMyClubStats}
+                onChange={(e) => setOnlyMyClubStats(e.target.checked)}
+                className="accent-emerald-500 cursor-pointer"
+              />
+              Apenas meu elenco
+            </label>
+          </div>
+          {(() => {
+            const list = onlyMyClubStats
+              ? topDiscipline.filter((p) => p.clubId === userClub.id)
+              : topDiscipline;
+            if (list.length === 0) {
+              return (
+                <div className="p-10 text-center text-sm text-slate-400">
+                  Nenhum cartão registrado nesta competição ainda.
+                </div>
+              );
+            }
+            return (
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-[11px] text-slate-400 border-b border-slate-800 bg-[#0b1220]/70">
+                    <th className="py-3 pl-4 text-left font-medium w-10">#</th>
+                    <th className="py-3 px-2 text-left font-medium">Jogador</th>
+                    <th className="py-3 px-2 text-left font-medium">Clube</th>
+                    <th className="py-3 px-2 text-right font-medium">Jogos</th>
+                    <th className="py-3 px-2 text-right font-medium">Amarelos</th>
+                    <th className="py-3 pr-4 text-right font-medium">Vermelhos</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60">
+                  {list.map((p, i) => {
+                    const isMe = p.clubId === userClub.id;
+                    return (
+                      <tr key={p.id} className={isMe ? 'bg-emerald-600/15' : 'hover:bg-[#152238]/60'}>
+                        <td className="py-2.5 pl-4 font-mono-num text-slate-400">{i + 1}</td>
+                        <td className="py-2.5 px-2">
+                          {onSelectPlayer ? (
+                            <button
+                              type="button"
+                              onClick={() => onSelectPlayer(p)}
+                              className={`font-medium hover:underline cursor-pointer text-left ${isMe ? 'text-emerald-300' : 'text-white hover:text-emerald-300'}`}
+                            >
+                              {p.name}
+                            </button>
+                          ) : (
+                            <span className={`font-medium ${isMe ? 'text-emerald-300' : 'text-white'}`}>{p.name}</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-2">
+                          {renderClubButton(p.clubId, state.clubs[p.clubId]?.shortName, 18, 'text-slate-300')}
+                        </td>
+                        <td className="py-2.5 px-2 text-right font-mono-num text-slate-300">{p.stats.apps}</td>
+                        <td className="py-2.5 px-2 text-right font-mono-num font-semibold text-amber-300">{p.stats.yellowCards}</td>
+                        <td className="py-2.5 pr-4 text-right font-mono-num font-bold text-rose-400">{p.stats.redCards}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            );
+          })()}
+        </div>
       ) : (
         <div className="bg-[#0e1625] border border-slate-800 rounded-lg overflow-hidden">
           <div className="px-4 py-2.5 border-b border-slate-800 bg-[#0b1220] flex items-center justify-between gap-3">
@@ -993,14 +1312,21 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({ state, onSta
                     return (
                       <tr key={p.id} className={isMe ? 'bg-emerald-600/15' : 'hover:bg-[#152238]/60'}>
                         <td className="py-2.5 pl-4 font-mono-num text-slate-400">{i + 1}</td>
-                        <td className={`py-2.5 px-2 font-medium ${isMe ? 'text-emerald-300' : 'text-white'}`}>
-                          {p.name}
+                        <td className="py-2.5 px-2">
+                          {onSelectPlayer ? (
+                            <button
+                              type="button"
+                              onClick={() => onSelectPlayer(p)}
+                              className={`font-medium hover:underline cursor-pointer text-left ${isMe ? 'text-emerald-300' : 'text-white hover:text-emerald-300'}`}
+                            >
+                              {p.name}
+                            </button>
+                          ) : (
+                            <span className={`font-medium ${isMe ? 'text-emerald-300' : 'text-white'}`}>{p.name}</span>
+                          )}
                         </td>
                         <td className="py-2.5 px-2">
-                          <div className="flex items-center gap-2">
-                            {renderCrest(p.clubId, 18)}
-                            <span className="text-slate-300">{state.clubs[p.clubId]?.shortName}</span>
-                          </div>
+                          {renderClubButton(p.clubId, state.clubs[p.clubId]?.shortName, 18, 'text-slate-300')}
                         </td>
                         <td className="py-2.5 px-2 text-right font-mono-num text-slate-300">{p.stats.apps}</td>
                         <td className="py-2.5 px-2 text-right font-mono-num text-slate-400">{avg}</td>
@@ -1027,9 +1353,8 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({ state, onSta
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
             {state.trophies.slice(0, 12).map((t, idx) => (
               <div key={idx} className="flex items-center justify-between gap-2 px-3 py-2 bg-[#0b1220] border border-slate-800 rounded">
-                <div className="flex items-center gap-2 min-w-0">
-                  {renderCrest(t.clubId, 18)}
-                  <span className="text-slate-200 truncate">{t.competition}</span>
+                <div className="min-w-0 truncate">
+                  {renderClubButton(t.clubId, t.competition, 18, 'text-slate-200')}
                 </div>
                 <span className="font-semibold text-amber-300 shrink-0">{state.clubs[t.clubId]?.shortName}</span>
               </div>
